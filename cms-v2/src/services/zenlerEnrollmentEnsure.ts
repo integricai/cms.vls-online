@@ -1,5 +1,5 @@
 import type { PaymentOrder } from '../models/paymentOrder';
-import { getGeoPriceById } from '../models/courseGeoPrice';
+import { getGeoPriceById, listActiveGeoPricesByZenlerCourseId } from '../models/courseGeoPrice';
 import {
   deferSessionAccessRemoval,
   getPaymentOrder,
@@ -13,6 +13,8 @@ import { courseAccessUrlForEnrollment, enrollmentStatusBlocksAccessEmail } from 
 import {
   enrollStudentInZenlerCourse,
   unenrollStudentFromZenlerCourse,
+  zenlerEnrollmentStatusForCourses,
+  zenlerPlanIdForAccessCourse,
 } from './zenlerEnrollment';
 import {
   clearStudentPassword,
@@ -63,7 +65,7 @@ async function enrollOrderCourses(order: PaymentOrder) {
   }
 
   const session = normalizeExamSession(order.sessionMonth, order.sessionYear);
-  const planId = !session || cataloguePlanReachesSessionEnd(
+  const bundlePlanId = !session || cataloguePlanReachesSessionEnd(
     order.durationDays,
     new Date(),
     session.month,
@@ -71,6 +73,7 @@ async function enrollOrderCourses(order: PaymentOrder) {
   )
     ? await resolvePlanId(order)
     : undefined;
+  const primaryZenlerCourseId = String(order.zenlerCourseId ?? '').trim();
   const chosenPassword = await readStudentPassword(order.id).catch((err: unknown) => {
     console.error('[zenler-enrollment] could not read the chosen password', order.id, err);
     return null;
@@ -80,9 +83,19 @@ async function enrollOrderCourses(order: PaymentOrder) {
   let temporaryPassword: string | null = null;
   let studentChosePassword = false;
   let accountReady = false;
-  let lastStatus = 'failed';
+  const statuses: string[] = [];
 
   for (const zenlerCourseId of courseIds) {
+    const ownPlanId = !session && zenlerCourseId !== primaryZenlerCourseId
+      ? await resolvePlanIdForZenlerCourse(order.id, zenlerCourseId)
+      : undefined;
+    const planId = zenlerPlanIdForAccessCourse({
+      zenlerCourseId,
+      primaryZenlerCourseId,
+      hasExamSession: session != null,
+      bundlePlanId,
+      ownPlanId,
+    });
     const enrollment = await enrollStudentInZenlerCourse({
       email,
       name: order.studentName,
@@ -90,7 +103,7 @@ async function enrollOrderCourses(order: PaymentOrder) {
       zenlerPlanId: planId,
       password: chosenPassword,
     });
-    lastStatus = enrollment.status;
+    statuses.push(enrollment.status);
     if (enrollment.zenlerUserId) zenlerUserId = enrollment.zenlerUserId;
     if (enrollment.isNewZenlerUser) {
       isNewZenlerUser = true;
@@ -99,25 +112,23 @@ async function enrollOrderCourses(order: PaymentOrder) {
     if (enrollment.studentChosePassword) studentChosePassword = true;
     if (enrollment.status.startsWith('enrolled') || enrollment.isNewZenlerUser) accountReady = true;
     if (!enrollment.status.startsWith('enrolled')) {
-      await settleChosenPassword(order.id, { accountReady, studentChosePassword });
-      return {
-        zenlerUserId,
+      console.error('[zenler-enrollment] course enrol failed, continuing with the other courses', {
+        orderId: order.id,
+        zenlerCourseId,
         status: enrollment.status,
-        isNewZenlerUser,
-        temporaryPassword,
-        studentChosePassword,
-      };
+        message: enrollment.message,
+      });
     }
   }
 
   const result = {
     zenlerUserId,
-    status: lastStatus.startsWith('enrolled') ? lastStatus : 'enrolled',
+    status: zenlerEnrollmentStatusForCourses(statuses),
     isNewZenlerUser,
     temporaryPassword,
     studentChosePassword,
   };
-  await settleChosenPassword(order.id, { accountReady: true, studentChosePassword });
+  await settleChosenPassword(order.id, { accountReady, studentChosePassword });
   return result;
 }
 
@@ -140,6 +151,22 @@ async function resolvePlanId(order: PaymentOrder): Promise<number | undefined> {
   if (!order.coursePriceId) return undefined;
   const price = await getGeoPriceById(order.coursePriceId);
   return parseZenlerPlanId(price?.zenlerPricingCode);
+}
+
+/** The published plan on a notes course. A lookup failure falls back to the order plan. */
+async function resolvePlanIdForZenlerCourse(
+  orderId: number,
+  zenlerCourseId: string,
+): Promise<number | undefined> {
+  try {
+    const course = await listActiveGeoPricesByZenlerCourseId(zenlerCourseId);
+    const prices = course?.prices ?? [];
+    const price = prices.find((item) => item.isDefault) ?? prices[0];
+    return parseZenlerPlanId(price?.zenlerPricingCode);
+  } catch (err) {
+    console.error('[zenler-enrollment] could not read the notes plan', orderId, zenlerCourseId, err);
+    return undefined;
+  }
 }
 
 export type ZenlerEnrollmentEmailContext = {
