@@ -6,7 +6,7 @@ import { buildTrackingReport, recordTrackingVisit } from '../models/siteTracking
 import { buildPathReport, recordSessionPage } from '../models/sitePath';
 import { listTrackingNames } from '../models/siteUrl';
 import { applyPageTrackingNames, trackingLookupPath } from '../../shared/pageTracking';
-import { isPathOutcome, type PathOutcome, type PathReport } from '../../shared/pathScore';
+import { cleanPathFilter, isPathOutcome, pathSessionPageSize, type PathOutcome, type PathReport } from '../../shared/pathScore';
 import { loadTrackingSales } from '../models/trackingSales';
 import type { TrackingSales } from '../../shared/ga4Report';
 import { loadGa4Traffic } from '../services/ga4Report';
@@ -143,7 +143,9 @@ router.get('/paths', authGuard, requireRole('admin', 'analyst'), async (req, res
     const outcome: PathOutcome = isPathOutcome(requestedOutcome) ? requestedOutcome : 'all';
     const requestedPage = Number(req.query.page);
     const page = Number.isInteger(requestedPage) && requestedPage >= 1 && requestedPage <= 10000 ? requestedPage : 1;
-    const report = await buildPathReport(bounds, outcome, page);
+    const pageSize = pathSessionPageSize(req.query.pageSize);
+    const pathFilter = cleanPathFilter(req.query.path);
+    const report = await buildPathReport(bounds, outcome, page, pageSize, pathFilter);
     let names: Record<string, string> = {};
     try {
       names = await listTrackingNames();
@@ -159,7 +161,7 @@ router.get('/paths', authGuard, requireRole('admin', 'analyst'), async (req, res
       dropped: report.dropped,
       scores: report.scores.map(row => ({ ...row, label: pageLabel(row.path, names) })),
       rows: report.rows.map(row => {
-        const exitPath = row.converted ? null : (row.pages[row.pages.length - 1] ?? null);
+        const exitPage = row.converted ? null : (row.pages[row.pages.length - 1] ?? null);
         return {
           id: row.id,
           startedAt: row.startedAt,
@@ -167,10 +169,14 @@ router.get('/paths', authGuard, requireRole('admin', 'analyst'), async (req, res
           country: row.country,
           device: row.device,
           locale: row.locale,
-          pages: row.pages.map(path => ({ path, label: pageLabel(path, names) })),
+          pages: row.pages.map(page => ({
+            path: page.path,
+            label: pageLabel(page.path, names),
+            viewedAt: page.viewedAt,
+          })),
           converted: row.converted,
-          exitPath,
-          exitLabel: exitPath ? pageLabel(exitPath, names) : null,
+          exitPath: exitPage?.path ?? null,
+          exitLabel: exitPage ? pageLabel(exitPage.path, names) : null,
         };
       }),
       page: report.page,
