@@ -228,6 +228,10 @@ function requiredText(value: unknown): string {
   return String(value ?? '').trim();
 }
 
+function readCourseDescription(value: unknown): string {
+  return String(value ?? '').trim();
+}
+
 function readUpsellCourseIds(value: unknown): number[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) {
@@ -287,6 +291,7 @@ router.post('/', requireRole('admin'), async (req: Request, res: Response, next:
       enableInBanner: req.body.enableInBanner === true,
       enableInNavigation: req.body.enableInNavigation === true,
       upsellCourseIds: readUpsellCourseIds(req.body.upsellCourseIds) ?? [],
+      description: readCourseDescription(req.body.description),
     });
     return res.status(201).json({ ok: true, data: course });
   } catch (err) {
@@ -324,6 +329,7 @@ router.put('/:id', requireRole('admin'), async (req: Request, res: Response, nex
         ? undefined
         : normalizeCoursePageUrl(req.body.coursePageUrl),
       upsellCourseIds: readUpsellCourseIds(req.body.upsellCourseIds),
+      description: req.body.description === undefined ? undefined : readCourseDescription(req.body.description),
     });
 
     if (!course) return res.status(404).json({ ok: false, error: 'Course not found' });

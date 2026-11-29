@@ -65,6 +65,7 @@ function course(partial: Pick<Course, 'zenlerCourseId' | 'name' | 'coursePageUrl
     courseLevels: [],
     courseOption: null,
     upsellCourseIds: [],
+    description: '',
     lastSyncedAt: null,
     createdAt: new Date(0),
     updatedAt: new Date(0),

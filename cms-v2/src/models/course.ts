@@ -20,6 +20,7 @@ interface DbRow {
   course_option: string | null;
   upsell_course_ids?: number[] | null;
   course_page_url: string | null;
+  description: string;
   last_synced_at: Date | null;
   created_at: Date;
   updated_at: Date;
@@ -55,6 +56,7 @@ function rowToCourse(row: DbRow): Course {
     courseOption: row.course_option,
     upsellCourseIds: normalizeUpsellIds(row.upsell_course_ids),
     coursePageUrl: row.course_page_url ?? null,
+    description: row.description ?? '',
     lastSyncedAt: row.last_synced_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -264,6 +266,7 @@ export async function createManualCourse(data: {
   enableInBanner: boolean;
   enableInNavigation: boolean;
   upsellCourseIds?: number[];
+  description?: string;
 }): Promise<Course> {
   const levels = Array.from(new Set(data.courseLevels.map(level => level.trim()).filter(Boolean)));
   const upsellCourseIds = await acceptedUpsellCourseIds(null, data.upsellCourseIds ?? []);
@@ -280,7 +283,8 @@ export async function createManualCourse(data: {
       qualification,
       course_level,
       course_option,
-      course_page_url
+      course_page_url,
+      description
     )
     VALUES (
       ${data.zenlerCourseId},
@@ -294,7 +298,8 @@ export async function createManualCourse(data: {
       ${data.qualification},
       ${levels[0] ?? null},
       ${data.courseOption},
-      ${data.coursePageUrl}
+      ${data.coursePageUrl},
+      ${data.description?.trim() ?? ''}
     )
     RETURNING *
   `;
@@ -329,6 +334,7 @@ export async function updateCourseAdminMetadata(
     courseOption?: string | null;
     coursePageUrl?: string | null;
     upsellCourseIds?: number[];
+    description?: string;
   },
 ): Promise<Course | null> {
   const upsellCourseIds = data.upsellCourseIds === undefined
@@ -348,6 +354,7 @@ export async function updateCourseAdminMetadata(
         course_level  = ${data.courseLevel === undefined ? existing.course_level : data.courseLevel},
         course_option = ${data.courseOption === undefined ? existing.course_option : data.courseOption},
         course_page_url = ${data.coursePageUrl === undefined ? existing.course_page_url : data.coursePageUrl},
+        description = ${data.description === undefined ? existing.description : data.description},
         updated_at    = NOW()
     WHERE id = ${id}
     RETURNING *
