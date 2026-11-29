@@ -2,7 +2,6 @@ import { sql } from '../db/client';
 import { londonToday } from '../../shared/salesFormat';
 import {
   PATH_SCORE_LIMIT,
-  PATH_SESSION_PAGE_SIZE,
   SESSION_PAGE_LIMIT,
   pageScore,
   type PageScoreDraft,
@@ -22,7 +21,14 @@ type SessionRow = {
   locale: string;
   converted: boolean;
 };
-type PageRow = { session_id: string | number; path: string; position: number };
+type PageRow = {
+  session_id: string | number;
+  path: string;
+  position: number;
+  created_at: string | Date;
+};
+
+export type StoredPathPage = { path: string; viewedAt: string };
 
 export type StoredPathSession = {
   id: string;
@@ -31,7 +37,7 @@ export type StoredPathSession = {
   country: string | null;
   device: string;
   locale: string;
-  pages: string[];
+  pages: StoredPathPage[];
   converted: boolean;
 };
 
@@ -116,9 +122,12 @@ export async function buildPathReport(
   bounds: { start: string; end: string },
   outcome: PathOutcome,
   page: number,
+  pageSize: number,
+  pathFilter: string | null,
 ): Promise<StoredPathReport> {
-  const pageSize = PATH_SESSION_PAGE_SIZE;
   const offset = (page - 1) * pageSize;
+  const filterPath = pathFilter ?? '';
+  const filterMode = pathFilter ? 'page' : 'all';
   const [summaryRows, scoreRows, totalRows, sessionRows] = await Promise.all([
     sql`
       SELECT
@@ -186,6 +195,15 @@ export async function buildPathReport(
         FROM site_tracking_sessions s
         WHERE s.started_on >= CAST(${bounds.start} AS date)
           AND s.started_on <= CAST(${bounds.end} AS date)
+          AND (
+            ${filterMode} = 'all'
+            OR EXISTS (
+              SELECT 1
+              FROM site_tracking_pageviews filter_page
+              WHERE filter_page.session_id = s.id
+                AND filter_page.path = ${filterPath}
+            )
+          )
       ) people
       WHERE ${outcome} = 'all'
         OR (${outcome} = 'paid' AND converted)
@@ -210,6 +228,15 @@ export async function buildPathReport(
         FROM site_tracking_sessions s
         WHERE s.started_on >= CAST(${bounds.start} AS date)
           AND s.started_on <= CAST(${bounds.end} AS date)
+          AND (
+            ${filterMode} = 'all'
+            OR EXISTS (
+              SELECT 1
+              FROM site_tracking_pageviews filter_page
+              WHERE filter_page.session_id = s.id
+                AND filter_page.path = ${filterPath}
+            )
+          )
       ) people
       WHERE ${outcome} = 'all'
         OR (${outcome} = 'paid' AND converted)
@@ -227,16 +254,16 @@ export async function buildPathReport(
   const pageRows = ids.length === 0
     ? []
     : await sql`
-      SELECT session_id, path, position
+      SELECT session_id, path, position, created_at
       FROM site_tracking_pageviews
       WHERE session_id = ANY(${ids}::bigint[])
       ORDER BY session_id, position
     ` as PageRow[];
-  const pagesBySession = new Map<string, string[]>();
+  const pagesBySession = new Map<string, StoredPathPage[]>();
   for (const row of pageRows) {
     const key = String(row.session_id);
     const list = pagesBySession.get(key) ?? [];
-    list.push(row.path);
+    list.push({ path: row.path, viewedAt: isoTimestamp(row.created_at) });
     pagesBySession.set(key, list);
   }
 

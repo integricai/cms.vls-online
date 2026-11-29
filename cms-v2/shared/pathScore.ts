@@ -1,8 +1,45 @@
 import { trackingLookupPath } from './pageTracking';
 
 export const SESSION_PAGE_LIMIT = 30;
-export const PATH_SESSION_PAGE_SIZE = 40;
+export const PATH_SESSION_PAGE_SIZES = [20, 50, 100, 200] as const;
+export const PATH_SESSION_PAGE_SIZE = 20;
 export const PATH_SCORE_LIMIT = 100;
+
+export type PathSessionPageSize = (typeof PATH_SESSION_PAGE_SIZES)[number];
+
+export function pathSessionPageSize(value: unknown): PathSessionPageSize {
+  const parsed = Number(value);
+  return (PATH_SESSION_PAGE_SIZES as readonly number[]).includes(parsed)
+    ? parsed as PathSessionPageSize
+    : PATH_SESSION_PAGE_SIZE;
+}
+
+/** A stored page path, or null when the query is not one page. */
+export function cleanPathFilter(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.length > 180) return null;
+  if (/[<>"'`]/.test(trimmed)) return null;
+  return trimmed;
+}
+
+/** Seconds the page stayed open, measured until the next page. The last page has no end. */
+export function dwellSeconds(openedAt: string, nextOpenedAt: string | null): number | null {
+  if (!nextOpenedAt) return null;
+  const start = Date.parse(openedAt);
+  const end = Date.parse(nextOpenedAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+  return Math.round((end - start) / 1000);
+}
+
+export function formatDwell(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const remain = seconds % 60;
+  if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  return remain > 0 ? `${minutes}m ${remain}s` : `${minutes}m`;
+}
 
 export type PathOutcome = 'all' | 'paid' | 'dropped';
 
@@ -60,7 +97,7 @@ export function scoreSessionPages(sessions: string[][]): PageScoreDraft[] {
     .sort((left, right) => right.dropoffs - left.dropoffs || right.sessions - left.sessions || left.path.localeCompare(right.path));
 }
 
-export type PathSessionPage = { path: string; label: string };
+export type PathSessionPage = { path: string; label: string; viewedAt: string };
 
 export type PathSessionRow = {
   id: string;

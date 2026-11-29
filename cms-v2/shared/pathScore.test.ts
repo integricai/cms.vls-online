@@ -1,5 +1,13 @@
 import assert from 'assert';
-import { isPaymentSuccessPath, pageScore, scoreSessionPages } from './pathScore';
+import {
+  cleanPathFilter,
+  dwellSeconds,
+  formatDwell,
+  isPaymentSuccessPath,
+  pageScore,
+  pathSessionPageSize,
+  scoreSessionPages,
+} from './pathScore';
 
 function run(name: string, fn: () => void): void {
   try {
@@ -45,6 +53,24 @@ run('a repeated page counts once, and the last view is the exit', () => {
   const byPath = new Map(scores.map(row => [row.path, row]));
   assert.deepStrictEqual(byPath.get('/acca'), { path: '/acca', sessions: 1, dropoffs: 1, conversions: 0, score: 0 });
   assert.deepStrictEqual(byPath.get('/blog'), { path: '/blog', sessions: 1, dropoffs: 0, conversions: 0, score: 100 });
+});
+
+run('time on a page is the gap until the next page', () => {
+  assert.strictEqual(dwellSeconds('2026-11-29T10:00:00.000Z', '2026-11-29T10:00:12.400Z'), 12);
+  assert.strictEqual(dwellSeconds('2026-11-29T10:00:00.000Z', null), null);
+  assert.strictEqual(formatDwell(12), '12s');
+  assert.strictEqual(formatDwell(75), '1m 15s');
+  assert.strictEqual(formatDwell(3720), '1h 2m');
+});
+
+run('session page size stays on the allowed list', () => {
+  assert.strictEqual(pathSessionPageSize('20'), 20);
+  assert.strictEqual(pathSessionPageSize('100'), 100);
+  assert.strictEqual(pathSessionPageSize('40'), 20);
+  assert.strictEqual(pathSessionPageSize('10000'), 20);
+  assert.strictEqual(cleanPathFilter('/acca'), '/acca');
+  assert.strictEqual(cleanPathFilter('acca'), null);
+  assert.strictEqual(cleanPathFilter('//evil'), null);
 });
 
 console.log('pathScore.test.ts ok');
