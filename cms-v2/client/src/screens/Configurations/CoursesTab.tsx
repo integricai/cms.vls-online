@@ -16,6 +16,7 @@ type Course = {
   courseOption: string | null;
   upsellCourseIds: number[];
   coursePageUrl: string | null;
+  description: string;
   lastSyncedAt: string | null;
 };
 
@@ -37,6 +38,7 @@ type NewCourseDraft = {
   courseLevels: string[];
   courseOption: string;
   upsellCourseIds: number[];
+  description: string;
   isActive: boolean;
   enableInBanner: boolean;
   enableInNavigation: boolean;
@@ -87,6 +89,7 @@ function emptyNewCourse(): NewCourseDraft {
     courseLevels: [],
     courseOption: '',
     upsellCourseIds: [],
+    description: '',
     isActive: true,
     enableInBanner: false,
     enableInNavigation: false,
@@ -117,6 +120,12 @@ async function downloadCoursesWorkbook(): Promise<void> {
   const res = await fetch(`${API_BASE}/courses/export-workbook`, { credentials: 'include' });
   if (!res.ok) throw new Error('Failed to download the course workbook');
   downloadBlob('cms-courses.xlsx', await res.blob());
+}
+
+function courseMatchesQuery(course: Course, query: string): boolean {
+  return course.name.toLowerCase().includes(query)
+    || course.zenlerCourseId.toLowerCase().includes(query)
+    || (course.coursePageUrl ?? '').toLowerCase().includes(query);
 }
 
 function fileToBase64(file: File): Promise<string> {
@@ -153,7 +162,13 @@ function CoursesTab() {
   const [importResult, setImportResult] = useState<PageUrlImportResult | null>(null);
   const [syncingStoryblokUrls, setSyncingStoryblokUrls] = useState(false);
   const [urlMessage, setUrlMessage] = useState<string | null>(null);
+  const [courseQuery, setCourseQuery] = useState('');
   const workbookInputRef = useRef<HTMLInputElement>(null);
+  const normalizedQuery = courseQuery.trim().toLowerCase();
+  const filtering = normalizedQuery.length > 0;
+  const visibleCourses = filtering
+    ? courses.filter(course => courseMatchesQuery(course, normalizedQuery))
+    : courses;
 
   useEffect(() => {
     Promise.all([
@@ -210,6 +225,7 @@ function CoursesTab() {
         name: newCourse.name.trim(),
         zenlerCourseId: newCourse.zenlerCourseId.trim(),
         coursePageUrl: newCourse.coursePageUrl.trim(),
+        description: newCourse.description.trim(),
         qualification: newCourse.qualification.trim(),
         courseLevel: newCourse.courseLevels[0],
         courseLevels: newCourse.courseLevels,
@@ -271,6 +287,7 @@ function CoursesTab() {
         courseOption: course.courseOption,
         coursePageUrl: course.coursePageUrl,
         upsellCourseIds: course.upsellCourseIds || [],
+        description: (course.description ?? '').trim(),
       });
       patchCourse(course.id, saved);
     } catch (e) {
@@ -586,10 +603,28 @@ function CoursesTab() {
       )}
 
       <h3 className="mb-2 text-sm font-bold text-slate-700">
-        {loading ? 'Loading courses…' : `${courses.length} Course${courses.length !== 1 ? 's' : ''}`}
+        {loading
+          ? 'Loading courses…'
+          : filtering
+            ? `${visibleCourses.length} of ${courses.length} courses`
+            : `${courses.length} Course${courses.length !== 1 ? 's' : ''}`}
       </h3>
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <p className="text-xs text-slate-500">Drag rows to sort. Enabled, banner, and navigation toggles save immediately; save each row after changing dropdowns or upsell courses.</p>
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <label className="block text-xs text-slate-600">
+            Search courses
+            <input
+              className="input mt-1 h-8 w-72 text-xs"
+              placeholder="Name, Zenler ID, or page URL"
+              value={courseQuery}
+              onChange={event => setCourseQuery(event.target.value)}
+            />
+          </label>
+          <p className="mt-2 text-xs text-slate-500">
+            Drag rows to sort. Enabled, banner, and navigation toggles save immediately; save each row after changing the description, dropdowns, or upsell courses.
+            {filtering ? ' Clear the search to change the order.' : ''}
+          </p>
+        </div>
         <div className="flex flex-wrap gap-2">
           {canEdit && (
             <button
@@ -611,7 +646,7 @@ function CoursesTab() {
       {newCourse && (
         <div className="mb-4 rounded-xl border border-slate-200 bg-white p-4">
           <h3 className="text-sm font-bold text-slate-700">New course</h3>
-          <p className="mt-1 text-xs text-slate-500">Every field is required. Save stays off until Zenler ID, Storyblok URL, and the other fields are filled in.</p>
+          <p className="mt-1 text-xs text-slate-500">Zenler ID, Storyblok URL, qualification, level, and course option are required. Course description is optional.</p>
           <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             <label className="text-xs text-slate-600">
               Course name
@@ -655,6 +690,14 @@ function CoursesTab() {
               UpSell Courses
               {renderUpsellSelect(null, newCourse.upsellCourseIds, upsellCourseIds => patchNewCourse({ upsellCourseIds }))}
             </label>
+            <label className="text-xs text-slate-600 md:col-span-2 xl:col-span-3">
+              Course description
+              <textarea
+                className="input mt-1 min-h-20"
+                value={newCourse.description}
+                onChange={event => patchNewCourse({ description: event.target.value })}
+              />
+            </label>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-slate-700">
             <label className="flex items-center gap-2">
@@ -687,13 +730,17 @@ function CoursesTab() {
           </div>
         </div>
       )}
-      {!loading && courses.length > 0 && (
+      {!loading && courses.length > 0 && visibleCourses.length === 0 && (
+        <p className="text-xs text-slate-400">No courses match that search.</p>
+      )}
+      {!loading && visibleCourses.length > 0 && (
         <div className="overflow-auto rounded-lg border border-slate-200 bg-white">
-          <table className="min-w-[1480px] w-full text-xs">
+          <table className="min-w-[1720px] w-full text-xs">
             <thead className="bg-slate-50">
               <tr className="border-b border-slate-200 text-left text-slate-500">
                 <th className="px-3 py-2 font-semibold">Sort</th>
                 <th className="px-3 py-2 font-semibold">Name</th>
+                <th className="px-3 py-2 font-semibold">Course description</th>
                 <th className="px-3 py-2 font-semibold">Zenler ID</th>
                 <th className="px-3 py-2 font-semibold">Course page URL</th>
                 <th className="px-3 py-2 font-semibold">Status</th>
@@ -709,11 +756,12 @@ function CoursesTab() {
               </tr>
             </thead>
             <tbody>
-              {courses.map((c, index) => (
+              {visibleCourses.map((c, index) => (
                 <tr
                   key={c.id}
-                  draggable
+                  draggable={!filtering}
                   onDragStart={event => {
+                    if (filtering) return;
                     setDraggingCourseId(c.id);
                     event.dataTransfer.effectAllowed = 'move';
                     event.dataTransfer.setData('text/plain', String(c.id));
@@ -724,6 +772,7 @@ function CoursesTab() {
                   }}
                   onDrop={event => {
                     event.preventDefault();
+                    if (filtering) return;
                     const fromId = Number(event.dataTransfer.getData('text/plain')) || draggingCourseId;
                     if (fromId) moveCourseTo(fromId, c.id);
                     setDraggingCourseId(null);
@@ -733,12 +782,19 @@ function CoursesTab() {
                 >
                   <td className="px-3 py-2">
                     <div className="flex items-center gap-1">
-                      <span className="cursor-grab select-none rounded border border-slate-200 px-2 py-1 text-slate-400" title="Drag to reorder">⋮⋮</span>
-                      <button onClick={() => moveCourse(index, -1)} disabled={index === 0} className="rounded border border-slate-200 px-2 py-1 text-slate-600 disabled:opacity-30">↑</button>
-                      <button onClick={() => moveCourse(index, 1)} disabled={index === courses.length - 1} className="rounded border border-slate-200 px-2 py-1 text-slate-600 disabled:opacity-30">↓</button>
+                      <span className={`select-none rounded border border-slate-200 px-2 py-1 text-slate-400 ${filtering ? 'cursor-not-allowed opacity-30' : 'cursor-grab'}`} title={filtering ? 'Clear the search to reorder' : 'Drag to reorder'}>⋮⋮</span>
+                      <button onClick={() => moveCourse(index, -1)} disabled={filtering || index === 0} className="rounded border border-slate-200 px-2 py-1 text-slate-600 disabled:opacity-30">↑</button>
+                      <button onClick={() => moveCourse(index, 1)} disabled={filtering || index === visibleCourses.length - 1} className="rounded border border-slate-200 px-2 py-1 text-slate-600 disabled:opacity-30">↓</button>
                     </div>
                   </td>
                   <td className="px-3 py-2 font-medium text-slate-700">{c.name}</td>
+                  <td className="px-3 py-2">
+                    <textarea
+                      className="input min-h-16 min-w-64 py-1 text-xs"
+                      value={c.description ?? ''}
+                      onChange={event => patchCourse(c.id, { description: event.target.value })}
+                    />
+                  </td>
                   <td className="px-3 py-2 text-slate-400">{c.zenlerCourseId}</td>
                   <td className="px-3 py-2">
                     <input

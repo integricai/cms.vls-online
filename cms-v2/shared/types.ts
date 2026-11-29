@@ -101,6 +101,8 @@ export interface Course {
   upsellCourseIds: number[];
   /** Public sales-page path or URL (e.g. /courses/fa1). Not overwritten by Zenler sync. */
   coursePageUrl: string | null;
+  /** Vault-only description. Not overwritten by Zenler sync. */
+  description: string;
   lastSyncedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
