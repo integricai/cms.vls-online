@@ -171,4 +171,13 @@ run('a notes pack prices one paper at the published amount', () => {
   assert.strictEqual(quote.discountPercent, 0);
 });
 
+run('a notes pack charges each paper offer and keeps the catalogue as the list', () => {
+  const quote = quoteComboCharge([
+    [plan({ amount: 12, effectiveAmount: 9.6 })],
+    [plan({ amount: 12, effectiveAmount: 9.6 })],
+  ], null, 0, 1, { chargeSellingPrice: true });
+  assert.strictEqual(quote.listAmountUsd, 24);
+  assert.strictEqual(quote.chargeAmountUsd, 19.2);
+  assert.strictEqual(quote.discountPercent, 20);
+});
 console.log('comboBundlePrice tests passed');

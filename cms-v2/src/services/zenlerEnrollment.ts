@@ -65,6 +65,41 @@ function enrollmentStatusFromExisting(isNewUser: boolean): 'enrolled' | 'enrolle
   return isNewUser ? 'enrolled_new' : 'enrolled';
 }
 
+/**
+ * Notes papers have no exam sitting, so each one is enrolled on its own Zenler plan.
+ * A sitting combo keeps the single plan already chosen for the order.
+ */
+export function zenlerPlanIdForAccessCourse(input: {
+  zenlerCourseId: string;
+  primaryZenlerCourseId: string;
+  hasExamSession: boolean;
+  bundlePlanId: number | undefined;
+  ownPlanId: number | undefined;
+}): number | undefined {
+  const courseId = input.zenlerCourseId.trim();
+  const primary = input.primaryZenlerCourseId.trim();
+  if (
+    !input.hasExamSession
+    && courseId !== primary
+    && input.ownPlanId != null
+    && input.ownPlanId > 0
+  ) {
+    return input.ownPlanId;
+  }
+  return input.bundlePlanId;
+}
+
+/** A failed paper stays retryable. Papers that enrolled are skipped on the next attempt. */
+export function zenlerEnrollmentStatusForCourses(statuses: string[]): string {
+  if (statuses.length === 0) return 'failed';
+  const failures = statuses.filter((status) => !status.startsWith('enrolled'));
+  if (failures.length === 0) {
+    const last = statuses[statuses.length - 1] ?? 'enrolled';
+    return last.startsWith('enrolled') ? last : 'enrolled';
+  }
+  return failures[failures.length - 1] ?? 'failed';
+}
+
 /** Zenler rejects a new account when the last name is blank. */
 export function zenlerStudentNames(
   name: string | null | undefined,

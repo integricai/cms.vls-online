@@ -1,6 +1,10 @@
 import assert from 'assert';
 import { zenlerCreateStudentBody } from './zenlerApi';
-import { zenlerStudentNames } from './zenlerEnrollment';
+import {
+  zenlerEnrollmentStatusForCourses,
+  zenlerPlanIdForAccessCourse,
+  zenlerStudentNames,
+} from './zenlerEnrollment';
 
 function run(name: string, fn: () => void): void {
   try {
@@ -33,6 +37,31 @@ run('uses the email and a last name when the checkout has no name', () => {
     firstName: 'travlr152',
     lastName: 'Student',
   });
+});
+
+run('enrols a notes paper on its own plan', () => {
+  assert.strictEqual(zenlerPlanIdForAccessCourse({
+    zenlerCourseId: '125830',
+    primaryZenlerCourseId: '234776',
+    hasExamSession: false,
+    bundlePlanId: 99,
+    ownPlanId: 501,
+  }), 501);
+});
+
+run('keeps the order plan for a sitting combo', () => {
+  assert.strictEqual(zenlerPlanIdForAccessCourse({
+    zenlerCourseId: '12935',
+    primaryZenlerCourseId: '234776',
+    hasExamSession: true,
+    bundlePlanId: undefined,
+    ownPlanId: 501,
+  }), undefined);
+});
+
+run('a failed notes paper does not hide the courses that enrolled', () => {
+  assert.strictEqual(zenlerEnrollmentStatusForCourses(['enrolled_new', 'failed', 'enrolled']), 'failed');
+  assert.strictEqual(zenlerEnrollmentStatusForCourses(['enrolled_new', 'enrolled']), 'enrolled');
 });
 
 run('sends Zenler the required name and a zero commission', () => {

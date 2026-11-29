@@ -148,8 +148,27 @@ export function sharedComboSessions(
   return sessions;
 }
 
+function sellingUsd(plan: ComboPlanAmount): number {
+  const effective = plan.effectiveAmount;
+  if (
+    effective != null
+    && Number.isFinite(effective)
+    && effective > 0
+    && effective <= plan.amount
+  ) {
+    return effective;
+  }
+  return plan.amount;
+}
+
+function discountPercentBetween(listAmount: number, chargeAmount: number): number {
+  if (!(listAmount > 0) || !(chargeAmount > 0) || chargeAmount >= listAmount) return 0;
+  return Math.round((1 - chargeAmount / listAmount) * 10000) / 100;
+}
+
 /**
- * Sum the selected courses for one sitting, then apply the standard combo discount.
+ * Sum the selected courses for one sitting, then apply the combo discount.
+ * A notes pack passes chargeSellingPrice and charges each paper's current offer.
  * Courses without exam sessions contribute their default plan to every sitting.
  */
 export function quoteComboCharge(
@@ -157,6 +176,7 @@ export function quoteComboCharge(
   session: { month: number; year: number } | null,
   discountPercent: number = DEFAULT_COMBO_DISCOUNT_PERCENT,
   minCourses: number = COMBO_MIN_COURSES,
+  options?: { chargeSellingPrice?: boolean },
 ): ComboChargeQuote {
   const minimum = Number.isInteger(minCourses) && minCourses >= 1 ? minCourses : COMBO_MIN_COURSES;
   if (courses.length < minimum) {
@@ -183,6 +203,8 @@ export function quoteComboCharge(
 
   const chosen: ComboPlanAmount[] = [];
   let list = 0;
+  let selling = 0;
+  const chargeSellingPrice = options?.chargeSellingPrice === true;
   for (const plans of courses) {
     const sessionPlans = plans.filter(isSessionPlan);
     const plan = sessionPlans.length > 0
@@ -197,15 +219,23 @@ export function quoteComboCharge(
     }
     chosen.push(plan);
     list += plan.amount;
+    if (chargeSellingPrice) selling += sellingUsd(plan);
   }
 
   const listAmountUsd = roundComboMoney(list);
-  const chargeAmountUsd = comboDiscountedAmount(listAmountUsd, discountPercent);
+  const chargeAmountUsd = chargeSellingPrice
+    ? roundComboMoney(selling)
+    : comboDiscountedAmount(listAmountUsd, discountPercent);
+  const appliedDiscount = chargeSellingPrice
+    ? discountPercentBetween(listAmountUsd, chargeAmountUsd)
+    : discountPercent;
   if (!(chargeAmountUsd > 0)) {
     throw new ComboBundlePriceError('Pricing is unavailable for this selection.');
   }
 
-  const local = localComboCharge(chosen, discountPercent);
+  const local = chargeSellingPrice
+    ? localSellingCharge(chosen)
+    : localComboCharge(chosen, discountPercent);
   return {
     listAmountUsd,
     chargeAmountUsd,
@@ -214,7 +244,7 @@ export function quoteComboCharge(
     listAmount: listAmountUsd,
     presentmentAmount: local?.amount ?? null,
     presentmentCurrency: local?.currency ?? null,
-    discountPercent,
+    discountPercent: appliedDiscount,
     sessionTitle,
   };
 }
@@ -235,6 +265,23 @@ function catalogueLocalAmount(plan: ComboPlanAmount): number | null {
     return roundComboMoney(plan.amount * (plan.displayAmount / effective));
   }
   return plan.displayAmount;
+}
+
+function localSellingCharge(
+  chosen: ComboPlanAmount[],
+): { amount: number; currency: string } | null {
+  const currencies = new Set(chosen.map(plan => (plan.displayCurrency || 'USD').toUpperCase()));
+  if (currencies.size !== 1) return null;
+  const currency = [...currencies][0]!;
+  if (currency === 'USD' || ZERO_DECIMAL.has(currency)) return null;
+  let total = 0;
+  for (const plan of chosen) {
+    if (plan.displayAmount == null || !Number.isFinite(plan.displayAmount)) return null;
+    total += plan.displayAmount;
+  }
+  total = roundComboMoney(total);
+  if (!(total > 0)) return null;
+  return { amount: total, currency };
 }
 
 function localComboCharge(
@@ -314,18 +361,20 @@ export async function priceComboAccessSelection(input: {
 
   let discountPercent = DEFAULT_COMBO_DISCOUNT_PERCENT;
   let minCourses = COMBO_MIN_COURSES;
+  let chargeSellingPrice = false;
   const slug = String(input.comboStorySlug ?? '').trim();
   if (slug) {
     const storyContent = await loadMultiCourseStoryContent(slug);
     const singlePurchase = isSinglePurchaseComboStory(storyContent, slug);
     if (singlePurchase) {
-      // Notes are already the selling price. Ignore any combo discount on the story.
+      // Each notes paper keeps its current offer. Do not add a second combo percent.
       discountPercent = 0;
       minCourses = 1;
+      chargeSellingPrice = true;
     } else if (storyContent?.component === 'multi_course_page') {
       discountPercent = resolveComboDiscountPercent(storyContent.combo_discount_percent);
     }
   }
 
-  return quoteComboCharge(courses, input.session, discountPercent, minCourses);
+  return quoteComboCharge(courses, input.session, discountPercent, minCourses, { chargeSellingPrice });
 }
