@@ -1,7 +1,7 @@
 import type { CourseGeoPrice, QualificationOfferRule } from '../../shared/types';
 import {
   applyEvenDealsQuote,
-  fetchEvenDealsQuote,
+  fetchEvenDealsQuoteResult,
   resolveEvenDealsProductId,
   type EvenDealsQuote,
 } from './evenDeals';
@@ -104,6 +104,8 @@ export type PublishedCoursePricing = {
   formatted: string;
   formattedCompareAt: string | null;
   priceQuote?: string | null;
+  /** True when EvenDeals did not answer. The shown amount is then the catalogue price. */
+  evenDealsLookupFailed?: boolean;
 };
 
 export function formatUsd(amount: number): string {
@@ -416,9 +418,10 @@ export async function buildCourseDisplayPricing(
 
   // Quote once per distinct Evendeals product id (plans may use different deals).
   const sourcePrices = sorted.slice(0, MAX_VISIBLE_PRICE_PLANS);
-  const quoteCache = new Map<string, EvenDealsQuote | null>();
+  const quoteCache = new Map<string, { quote: EvenDealsQuote | null; lookupFailed: boolean }>();
   const ignoreVpnBlock = input.ignoreVpnBlock === true;
   const resolvedPlans: PublishedCoursePricePlan[] = [];
+  let evenDealsLookupFailed = false;
 
   for (let index = 0; index < plans.length; index += 1) {
     const plan = plans[index]!;
@@ -426,13 +429,14 @@ export async function buildCourseDisplayPricing(
     const productKey = resolveEvenDealsProductId(price.evenDeals) ?? '';
 
     if (!quoteCache.has(productKey)) {
-      quoteCache.set(productKey, await fetchEvenDealsQuote(input.ipAddress, price.evenDeals));
+      quoteCache.set(productKey, await fetchEvenDealsQuoteResult(input.ipAddress, price.evenDeals));
     }
 
-    const quote = quoteCache.get(productKey) ?? null;
+    const loaded = quoteCache.get(productKey) ?? { quote: null, lookupFailed: false };
+    if (loaded.lookupFailed) evenDealsLookupFailed = true;
     resolvedPlans.push(applyVisitorDealToPlan(
       plan,
-      quote,
+      loaded.quote,
       input.countryCode ?? null,
       ignoreVpnBlock,
     ));
@@ -472,6 +476,7 @@ export async function buildCourseDisplayPricing(
     formatted: defaultPlan.formatted,
     formattedCompareAt: defaultPlan.formattedCompareAt,
     priceQuote: defaultPlan.priceQuote ?? null,
+    evenDealsLookupFailed,
   };
 }
 

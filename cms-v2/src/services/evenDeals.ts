@@ -138,16 +138,24 @@ async function requestEvenDealsQuote(
 }
 
 /** Course-page lookup. A failed request shows the list price so the page still loads. */
+export async function fetchEvenDealsQuoteResult(
+  ipAddress: string | null | undefined,
+  productId?: string | null,
+): Promise<{ quote: EvenDealsQuote | null; lookupFailed: boolean }> {
+  try {
+    return { quote: await requestEvenDealsQuote(ipAddress, productId), lookupFailed: false };
+  } catch (err) {
+    if (err instanceof EvenDealsUnavailableError) return { quote: null, lookupFailed: true };
+    throw err;
+  }
+}
+
 export async function fetchEvenDealsQuote(
   ipAddress: string | null | undefined,
   productId?: string | null,
 ): Promise<EvenDealsQuote | null> {
-  try {
-    return await requestEvenDealsQuote(ipAddress, productId);
-  } catch (err) {
-    if (err instanceof EvenDealsUnavailableError) return null;
-    throw err;
-  }
+  const result = await fetchEvenDealsQuoteResult(ipAddress, productId);
+  return result.quote;
 }
 
 export function applyEvenDealsQuote(
