@@ -1,7 +1,7 @@
 import type { CourseGeoPrice, QualificationOfferRule } from '../../shared/types';
 import {
   applyEvenDealsQuote,
-  fetchEvenDealsQuote,
+  fetchEvenDealsQuoteResult,
   resolveEvenDealsProductId,
   type EvenDealsQuote,
 } from './evenDeals';
@@ -101,6 +101,8 @@ export type PublishedCoursePricing = {
   formatted: string;
   formattedCompareAt: string | null;
   priceQuote?: string | null;
+  /** True when EvenDeals did not answer. The shown amount is then the catalogue price. */
+  evenDealsLookupFailed?: boolean;
 };
 
 export function formatUsd(amount: number): string {
@@ -407,27 +409,33 @@ export async function buildCourseDisplayPricing(
   // Quote once per distinct Evendeals product id (plans may use different deals), all at once.
   const sourcePrices = sorted;
   const planPrices = plans.map((_plan, index) => sourcePrices[index] ?? sourcePrices[0]!);
-  const quoteLookups = new Map<string, Promise<EvenDealsQuote | null>>();
+  const quoteLookups = new Map<string, Promise<{ quote: EvenDealsQuote | null; lookupFailed: boolean }>>();
   for (const price of planPrices) {
     const productKey = resolveEvenDealsProductId(price.evenDeals) ?? '';
     if (!quoteLookups.has(productKey)) {
-      quoteLookups.set(productKey, fetchEvenDealsQuote(input.ipAddress, price.evenDeals));
+      quoteLookups.set(productKey, fetchEvenDealsQuoteResult(input.ipAddress, price.evenDeals));
     }
   }
   const quotesStartedAt = performance.now();
-  const quotes = new Map<string, EvenDealsQuote | null>();
+  const quotes = new Map<string, { quote: EvenDealsQuote | null; lookupFailed: boolean }>();
   await Promise.all([...quoteLookups].map(async ([productKey, lookup]) => {
     quotes.set(productKey, await lookup);
   }));
   input.timing?.add('evendeals', quotesStartedAt, `Evendeals x${quoteLookups.size}`);
 
   const ignoreVpnBlock = input.ignoreVpnBlock === true;
-  const resolvedPlans = plans.map((plan, index) => applyVisitorDealToPlan(
-    plan,
-    quotes.get(resolveEvenDealsProductId(planPrices[index]!.evenDeals) ?? '') ?? null,
-    input.countryCode ?? null,
-    ignoreVpnBlock,
-  ));
+  let evenDealsLookupFailed = false;
+  const resolvedPlans = plans.map((plan, index) => {
+    const loaded = quotes.get(resolveEvenDealsProductId(planPrices[index]!.evenDeals) ?? '')
+      ?? { quote: null, lookupFailed: false };
+    if (loaded.lookupFailed) evenDealsLookupFailed = true;
+    return applyVisitorDealToPlan(
+      plan,
+      loaded.quote,
+      input.countryCode ?? null,
+      ignoreVpnBlock,
+    );
+  });
 
   plans = resolvedPlans.map((plan) => {
     const session = normalizeExamSession(plan.sessionMonth, plan.sessionYear);
@@ -460,5 +468,6 @@ export async function buildCourseDisplayPricing(
     formatted: defaultPlan.formatted,
     formattedCompareAt: defaultPlan.formattedCompareAt,
     priceQuote: defaultPlan.priceQuote ?? null,
+    evenDealsLookupFailed,
   };
 }

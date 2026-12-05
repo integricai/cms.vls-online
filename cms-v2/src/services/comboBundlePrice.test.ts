@@ -67,8 +67,8 @@ run('Evendeals is ignored and 35% comes off the catalogue price', () => {
   assert.strictEqual(quote.listAmount, 260);
   assert.strictEqual(quote.chargeAmount, 169);
   assert.strictEqual(quote.chargeCurrency, 'USD');
-  assert.strictEqual(quote.presentmentAmount, null);
-  assert.strictEqual(quote.presentmentCurrency, null);
+  assert.strictEqual(quote.presentmentAmount, 127.84);
+  assert.strictEqual(quote.presentmentCurrency, 'GBP');
 });
 
 run('courses without sessions sum their default prices', () => {
@@ -169,6 +169,37 @@ run('a notes pack prices one paper at the published amount', () => {
   assert.strictEqual(quote.listAmountUsd, 40);
   assert.strictEqual(quote.chargeAmountUsd, 40);
   assert.strictEqual(quote.discountPercent, 0);
+});
+
+run('an ACCA course combo discounts the Evendeals total by how many courses are selected', () => {
+  const paper = plan({
+    amount: 130,
+    effectiveAmount: 100,
+    displayAmount: 80,
+    displayCurrency: 'GBP',
+    fxApplied: true,
+  });
+  const one = quoteComboCharge([[paper]], null, 35, 1, { evendealsBase: true });
+  assert.strictEqual(one.listAmountUsd, 100);
+  assert.strictEqual(one.chargeAmountUsd, 100);
+  assert.strictEqual(one.discountPercent, 0);
+  assert.strictEqual(one.presentmentAmount, 80);
+
+  const two = quoteComboCharge([[paper], [paper]], null, 35, 1, { evendealsBase: true });
+  assert.strictEqual(two.listAmountUsd, 200);
+  assert.strictEqual(two.chargeAmountUsd, 180);
+  assert.strictEqual(two.discountPercent, 10);
+  assert.strictEqual(two.presentmentAmount, 144);
+  assert.strictEqual(two.presentmentCurrency, 'GBP');
+
+  const three = quoteComboCharge([[paper], [paper], [paper]], null, 35, 1, { evendealsBase: true });
+  assert.strictEqual(three.chargeAmountUsd, 255);
+  assert.strictEqual(three.discountPercent, 15);
+
+  const four = quoteComboCharge([[paper], [paper], [paper], [paper]], null, 35, 1, { evendealsBase: true });
+  assert.strictEqual(four.listAmountUsd, 400);
+  assert.strictEqual(four.chargeAmountUsd, 340);
+  assert.strictEqual(four.discountPercent, 15);
 });
 
 run('a notes pack charges each paper offer and keeps the catalogue as the list', () => {
