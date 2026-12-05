@@ -36,6 +36,16 @@ const SINGLE_PURCHASE_COMBO_SLUGS = new Set([
   'cima-notes-combo-pack',
 ]);
 
+const ACCA_COURSES_COMBO_SLUGS = new Set([
+  'courses/acca-courses-combo-pack',
+  'acca-courses-combo-pack',
+]);
+
+/** ACCA course pack. The extra discount depends on how many papers are selected. */
+export function isAccaCoursesComboStory(comboStorySlug?: string | null): boolean {
+  return ACCA_COURSES_COMBO_SLUGS.has(normalizeComboStorySlug(comboStorySlug));
+}
+
 /** Notes are a one-time purchase at the published price. Course combos are not. */
 export function isSinglePurchaseComboStory(
   content: Record<string, unknown> | null | undefined,

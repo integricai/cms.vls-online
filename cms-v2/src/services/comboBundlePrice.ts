@@ -1,12 +1,27 @@
 import { listActiveGeoPricesByZenlerCourseId } from '../models/courseGeoPrice';
 import { buildCourseDisplayPricing } from './courseDisplayPricing';
-import { isSinglePurchaseComboStory, loadMultiCourseStoryContent } from './multiCourseStoryblokAllowlist';
+import {
+  isAccaCoursesComboStory,
+  isSinglePurchaseComboStory,
+  loadMultiCourseStoryContent,
+} from './multiCourseStoryblokAllowlist';
 
 /** Default when Storyblok combo_discount_percent is missing or invalid. */
 export const DEFAULT_COMBO_DISCOUNT_PERCENT = 35;
 /** @deprecated Use DEFAULT_COMBO_DISCOUNT_PERCENT or Storyblok field. */
 export const COMBO_DISCOUNT_PERCENT = DEFAULT_COMBO_DISCOUNT_PERCENT;
 export const COMBO_MIN_COURSES = 2;
+
+/**
+ * Extra percent off the EvenDeals total for the ACCA courses combo.
+ * One course keeps the EvenDeals price. Two take 10% more. Three or more take 15%.
+ * Keep this in step with vls-web `accaComboExtraDiscountPercent`.
+ */
+export function accaComboExtraDiscountPercent(courseCount: number): number {
+  if (courseCount <= 1) return 0;
+  if (courseCount === 2) return 10;
+  return 15;
+}
 
 export function resolveComboDiscountPercent(value: unknown): number {
   const parsed = typeof value === 'string' ? parseFloat(value.trim()) : Number(value);
@@ -176,7 +191,7 @@ export function quoteComboCharge(
   session: { month: number; year: number } | null,
   discountPercent: number = DEFAULT_COMBO_DISCOUNT_PERCENT,
   minCourses: number = COMBO_MIN_COURSES,
-  options?: { chargeSellingPrice?: boolean },
+  options?: { chargeSellingPrice?: boolean; evendealsBase?: boolean },
 ): ComboChargeQuote {
   const minimum = Number.isInteger(minCourses) && minCourses >= 1 ? minCourses : COMBO_MIN_COURSES;
   if (courses.length < minimum) {
@@ -204,7 +219,8 @@ export function quoteComboCharge(
   const chosen: ComboPlanAmount[] = [];
   let list = 0;
   let selling = 0;
-  const chargeSellingPrice = options?.chargeSellingPrice === true;
+  const evendealsBase = options?.evendealsBase === true;
+  const chargeSellingPrice = !evendealsBase && options?.chargeSellingPrice === true;
   for (const plans of courses) {
     const sessionPlans = plans.filter(isSessionPlan);
     const plan = sessionPlans.length > 0
@@ -219,23 +235,32 @@ export function quoteComboCharge(
     }
     chosen.push(plan);
     list += plan.amount;
-    if (chargeSellingPrice) selling += sellingUsd(plan);
+    if (chargeSellingPrice || evendealsBase) selling += sellingUsd(plan);
   }
 
-  const listAmountUsd = roundComboMoney(list);
-  const chargeAmountUsd = chargeSellingPrice
-    ? roundComboMoney(selling)
-    : comboDiscountedAmount(listAmountUsd, discountPercent);
-  const appliedDiscount = chargeSellingPrice
-    ? discountPercentBetween(listAmountUsd, chargeAmountUsd)
-    : discountPercent;
+  const catalogueTotal = roundComboMoney(list);
+  const sellingAmountUsd = roundComboMoney(selling);
+  const extraPercent = evendealsBase ? accaComboExtraDiscountPercent(courses.length) : discountPercent;
+  const listAmountUsd = evendealsBase ? sellingAmountUsd : catalogueTotal;
+  const chargeAmountUsd = evendealsBase
+    ? comboDiscountedAmount(sellingAmountUsd, extraPercent)
+    : chargeSellingPrice
+      ? sellingAmountUsd
+      : comboDiscountedAmount(catalogueTotal, discountPercent);
+  const appliedDiscount = evendealsBase
+    ? extraPercent
+    : chargeSellingPrice
+      ? discountPercentBetween(catalogueTotal, chargeAmountUsd)
+      : discountPercent;
   if (!(chargeAmountUsd > 0)) {
     throw new ComboBundlePriceError('Pricing is unavailable for this selection.');
   }
 
-  const local = chargeSellingPrice
-    ? localSellingCharge(chosen)
-    : localComboCharge(chosen, discountPercent);
+  const local = evendealsBase
+    ? localEvendealsCharge(chosen, extraPercent)
+    : chargeSellingPrice
+      ? localSellingCharge(chosen)
+      : localComboCharge(chosen, discountPercent);
   return {
     listAmountUsd,
     chargeAmountUsd,
@@ -282,6 +307,18 @@ function localSellingCharge(
   total = roundComboMoney(total);
   if (!(total > 0)) return null;
   return { amount: total, currency };
+}
+
+/** Local EvenDeals total, then the same extra percent taken off the USD EvenDeals total. */
+function localEvendealsCharge(
+  chosen: ComboPlanAmount[],
+  discountPercent: number,
+): { amount: number; currency: string } | null {
+  const base = localSellingCharge(chosen);
+  if (!base) return null;
+  const amount = comboDiscountedAmount(base.amount, discountPercent);
+  if (!(amount > 0)) return null;
+  return { amount, currency: base.currency };
 }
 
 function localComboCharge(
@@ -340,6 +377,9 @@ export async function priceComboAccessSelection(input: {
     if (!pricing || pricing.plans.length === 0) {
       throw new ComboBundlePriceError('Pricing is unavailable for one of the selected courses.');
     }
+    if (isAccaCoursesComboStory(input.comboStorySlug) && pricing.evenDealsLookupFailed) {
+      throw new ComboBundlePriceError('Pricing is unavailable for one of the selected courses.', 503);
+    }
     const wanted = input.coursePriceIds?.[zenlerCourseId];
     const plans = wanted
       ? pricing.plans.filter(plan => plan.coursePriceId === wanted)
@@ -362,8 +402,13 @@ export async function priceComboAccessSelection(input: {
   let discountPercent = DEFAULT_COMBO_DISCOUNT_PERCENT;
   let minCourses = COMBO_MIN_COURSES;
   let chargeSellingPrice = false;
+  let evendealsBase = false;
   const slug = String(input.comboStorySlug ?? '').trim();
-  if (slug) {
+  if (isAccaCoursesComboStory(slug)) {
+    // EvenDeals price, then 0/10/15% more. The Storyblok percent does not set this pack.
+    minCourses = 1;
+    evendealsBase = true;
+  } else if (slug) {
     const storyContent = await loadMultiCourseStoryContent(slug);
     const singlePurchase = isSinglePurchaseComboStory(storyContent, slug);
     if (singlePurchase) {
@@ -376,5 +421,8 @@ export async function priceComboAccessSelection(input: {
     }
   }
 
-  return quoteComboCharge(courses, input.session, discountPercent, minCourses, { chargeSellingPrice });
+  return quoteComboCharge(courses, input.session, discountPercent, minCourses, {
+    chargeSellingPrice,
+    evendealsBase,
+  });
 }
