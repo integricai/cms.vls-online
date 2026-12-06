@@ -1,4 +1,5 @@
 import { sql } from '../db/client';
+import { ensurePaymentOrderWorkbookProduct } from './paymentOrder';
 import type { CheckoutFollowupStep } from '../services/paymentEmails';
 
 /** Checkouts before this never had their email saved, so nothing older is followed up. */
@@ -12,6 +13,7 @@ export interface DueCheckoutFollowup {
   courseId: number;
   courseTitle: string;
   coursePageUrl: string | null;
+  productKind: 'interactive_workbook' | null;
   unsubscribeToken: string;
 }
 
@@ -28,6 +30,7 @@ export interface FailedPaymentRecord {
   purchased: boolean;
   canResend: boolean;
   coursePageUrl: string | null;
+  productKind: 'interactive_workbook' | null;
   unsubscribeToken: string;
 }
 
@@ -173,6 +176,7 @@ export async function stopPurchasedFollowups(): Promise<number> {
  * follow-ups within 12 h, even for different courses.
  */
 export async function claimDueFollowups(limit: number): Promise<DueCheckoutFollowup[]> {
+  await ensurePaymentOrderWorkbookProduct();
   const rows = await sql`
     WITH due AS (
       SELECT f.id, f.email, f.abandoned_at,
@@ -210,12 +214,22 @@ export async function claimDueFollowups(limit: number): Promise<DueCheckoutFollo
         followup_2_sent_at = CASE WHEN picked.step = 2 THEN NOW() ELSE f.followup_2_sent_at END,
         followup_3_sent_at = CASE WHEN picked.step = 3 THEN NOW() ELSE f.followup_3_sent_at END,
         updated_at = NOW()
-    FROM picked, courses c
+    FROM picked
+    JOIN courses c ON c.id = f.course_id
+    LEFT JOIN payment_orders po ON po.id = f.last_order_id
     WHERE f.id = picked.id
-      AND c.id = f.course_id
       AND f.stopped_at IS NULL
-    RETURNING f.id, picked.step, f.email, f.first_name, f.course_id, c.name AS course_title,
-              c.course_page_url, f.unsubscribe_token
+    RETURNING f.id, picked.step, f.email, f.first_name, f.course_id,
+              CASE
+                WHEN po.product_kind = 'interactive_workbook' AND btrim(COALESCE(po.course_title, '')) <> '' THEN po.course_title
+                ELSE c.name
+              END AS course_title,
+              CASE
+                WHEN po.product_kind = 'interactive_workbook' AND po.product_path LIKE '/workbooks/%' THEN po.product_path
+                ELSE c.course_page_url
+              END AS course_page_url,
+              po.product_kind,
+              f.unsubscribe_token
   `;
   return (rows as Array<Record<string, unknown>>).map(row => ({
     id: Number(row.id),
@@ -225,6 +239,7 @@ export async function claimDueFollowups(limit: number): Promise<DueCheckoutFollo
     courseId: Number(row.course_id),
     courseTitle: String(row.course_title ?? ''),
     coursePageUrl: row.course_page_url ? String(row.course_page_url) : null,
+    productKind: row.product_kind === 'interactive_workbook' ? 'interactive_workbook' : null,
     unsubscribeToken: String(row.unsubscribe_token),
   }));
 }
@@ -267,17 +282,30 @@ function rowToFailedPayment(row: Record<string, unknown>): FailedPaymentRecord {
     purchased: row.stop_reason === 'purchased',
     canResend: row.stopped_at == null,
     coursePageUrl: row.course_page_url ? String(row.course_page_url) : null,
+    productKind: row.product_kind === 'interactive_workbook' ? 'interactive_workbook' : null,
     unsubscribeToken: String(row.unsubscribe_token ?? ''),
   };
 }
 
 export async function listFailedPayments(start: string, end: string): Promise<FailedPaymentRecord[]> {
+  await ensurePaymentOrderWorkbookProduct();
   const rows = await sql`
-    SELECT f.id, f.abandoned_at, c.name AS course_title, f.email, f.first_name, f.last_name,
+    SELECT f.id, f.abandoned_at,
+           CASE
+             WHEN po.product_kind = 'interactive_workbook' AND btrim(COALESCE(po.course_title, '')) <> '' THEN po.course_title
+             ELSE c.name
+           END AS course_title,
+           f.email, f.first_name, f.last_name,
            f.followup_1_sent_at, f.followup_2_sent_at, f.followup_3_sent_at,
-           f.stop_reason, f.stopped_at, c.course_page_url, f.unsubscribe_token
+           f.stop_reason, f.stopped_at,
+           CASE
+             WHEN po.product_kind = 'interactive_workbook' AND po.product_path LIKE '/workbooks/%' THEN po.product_path
+             ELSE c.course_page_url
+           END AS course_page_url,
+           po.product_kind, f.unsubscribe_token
     FROM checkout_followups f
     JOIN courses c ON c.id = f.course_id
+    LEFT JOIN payment_orders po ON po.id = f.last_order_id
     WHERE (f.abandoned_at AT TIME ZONE 'Europe/London')::date >= CAST(${start} AS date)
       AND (f.abandoned_at AT TIME ZONE 'Europe/London')::date <= CAST(${end} AS date)
     ORDER BY f.abandoned_at DESC
@@ -287,12 +315,24 @@ export async function listFailedPayments(start: string, end: string): Promise<Fa
 }
 
 export async function getFailedPayment(id: number): Promise<FailedPaymentRecord | null> {
+  await ensurePaymentOrderWorkbookProduct();
   const rows = await sql`
-    SELECT f.id, f.abandoned_at, c.name AS course_title, f.email, f.first_name, f.last_name,
+    SELECT f.id, f.abandoned_at,
+           CASE
+             WHEN po.product_kind = 'interactive_workbook' AND btrim(COALESCE(po.course_title, '')) <> '' THEN po.course_title
+             ELSE c.name
+           END AS course_title,
+           f.email, f.first_name, f.last_name,
            f.followup_1_sent_at, f.followup_2_sent_at, f.followup_3_sent_at,
-           f.stop_reason, f.stopped_at, c.course_page_url, f.unsubscribe_token
+           f.stop_reason, f.stopped_at,
+           CASE
+             WHEN po.product_kind = 'interactive_workbook' AND po.product_path LIKE '/workbooks/%' THEN po.product_path
+             ELSE c.course_page_url
+           END AS course_page_url,
+           po.product_kind, f.unsubscribe_token
     FROM checkout_followups f
     JOIN courses c ON c.id = f.course_id
+    LEFT JOIN payment_orders po ON po.id = f.last_order_id
     WHERE f.id = ${id}
     LIMIT 1
   `;
