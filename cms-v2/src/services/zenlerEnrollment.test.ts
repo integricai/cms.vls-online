@@ -1,6 +1,7 @@
 import assert from 'assert';
 import { zenlerCreateStudentBody } from './zenlerApi';
 import {
+  zenlerAlreadyEnrolledMessage,
   zenlerEnrollmentStatusForCourses,
   zenlerPlanIdForAccessCourse,
   zenlerStudentNames,
@@ -62,6 +63,12 @@ run('keeps the order plan for a sitting combo', () => {
 run('a failed notes paper does not hide the courses that enrolled', () => {
   assert.strictEqual(zenlerEnrollmentStatusForCourses(['enrolled_new', 'failed', 'enrolled']), 'failed');
   assert.strictEqual(zenlerEnrollmentStatusForCourses(['enrolled_new', 'enrolled']), 'enrolled');
+});
+
+run('treats an already-enrolled Zenler reply as success', () => {
+  assert.strictEqual(zenlerAlreadyEnrolledMessage('Student is already enrolled in this course'), true);
+  assert.strictEqual(zenlerAlreadyEnrolledMessage('Zenler API 400: User already enrolled'), true);
+  assert.strictEqual(zenlerAlreadyEnrolledMessage('Zenler API returned an HTML error page'), false);
 });
 
 run('sends Zenler the required name and a zero commission', () => {

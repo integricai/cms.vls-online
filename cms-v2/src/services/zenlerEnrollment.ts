@@ -66,6 +66,11 @@ function enrollmentStatusFromExisting(isNewUser: boolean): 'enrolled' | 'enrolle
   return isNewUser ? 'enrolled_new' : 'enrolled';
 }
 
+/** Zenler says the student is already on the course. That is a successful enrol. */
+export function zenlerAlreadyEnrolledMessage(message: string): boolean {
+  return /already enrolled/i.test(message);
+}
+
 /**
  * Notes papers have no exam sitting, so each one is enrolled on its own Zenler plan.
  * A sitting combo keeps the single plan already chosen for the order.
@@ -175,18 +180,36 @@ export async function enrollStudentInZenlerCourse(
     }
 
     zenlerUserId = existingUser.id;
-    const alreadyEnrolled = await isStudentEnrolledInCourse({
-      zenlerUserId,
-      email,
-      zenlerCourseId: input.zenlerCourseId,
-    });
+    // The roster report for some workbook courses returns an HTML error page.
+    // That is not an enrolment result, so the enrol request still goes out.
+    let alreadyEnrolled = false;
+    try {
+      alreadyEnrolled = await isStudentEnrolledInCourse({
+        zenlerUserId,
+        email,
+        zenlerCourseId: input.zenlerCourseId,
+      });
+    } catch (reportError) {
+      const reportMessage = reportError instanceof Error ? reportError.message : String(reportError);
+      console.error('[zenler-enrollment] enrolment report unavailable, enrolling anyway', {
+        email,
+        zenlerCourseId: input.zenlerCourseId,
+        message: reportMessage,
+      });
+    }
 
     if (!alreadyEnrolled) {
-      await enrollZenlerUserInCourse({
-        zenlerUserId,
-        zenlerCourseId: input.zenlerCourseId,
-        planId,
-      });
+      try {
+        await enrollZenlerUserInCourse({
+          zenlerUserId,
+          zenlerCourseId: input.zenlerCourseId,
+          planId,
+        });
+      } catch (enrollError) {
+        const enrollMessage = enrollError instanceof Error ? enrollError.message : String(enrollError);
+        if (!zenlerAlreadyEnrolledMessage(enrollMessage)) throw enrollError;
+        alreadyEnrolled = true;
+      }
     }
 
     return {
