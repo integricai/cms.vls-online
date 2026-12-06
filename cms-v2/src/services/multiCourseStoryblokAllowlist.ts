@@ -21,6 +21,66 @@ export function extractMultiCoursePaperZenlerIds(content: Record<string, unknown
   return out;
 }
 
+/**
+ * Same Zenler courses as vls-web/lib/workbook-papers.json.
+ * A blank workbook row uses this when the Storyblok field was left empty.
+ */
+const WORKBOOK_ZENLER_BY_CODE: Record<string, string> = {
+  FA1: '125830',
+  MA1: '125834',
+  FA2: '141350',
+  MA2: '159403',
+  BT: '137212',
+  MA: '89693',
+  FA: '89692',
+  LW: '153816',
+  PM: '89690',
+  TX: '89688',
+  FR: '89682',
+  AA: '89683',
+  FM: '89681',
+  SBL: '94783',
+  SBR: '89659',
+  AFM: '89657',
+  APM: '126765',
+  AAA: '90776',
+  BA2: '168524',
+  BA3: '189784',
+  E1: '145578',
+  P1: '128092',
+  F1: '159400',
+  E2: '168513',
+  P2: '189789',
+  F2: '159401',
+  E3: '205954',
+  P3: '202448',
+  F3: '206880',
+};
+
+/** Shown when an interactive workbook page has not saved its own list yet. */
+const DEFAULT_WORKBOOK_CODES = [
+  'FA1', 'MA1', 'FA2', 'MA2', 'FBT', 'FMA', 'FFA', 'BT', 'MA', 'FA',
+  'LW', 'PM', 'TX', 'FR', 'AA', 'FM', 'SBL', 'SBR', 'AFM', 'APM', 'AAA',
+];
+
+export function extractInteractiveWorkbookZenlerIds(content: Record<string, unknown>): string[] {
+  if (content.component !== 'interactive_workbook_page') return [];
+  const items = Array.isArray(content.workbooks) ? content.workbooks : [];
+  const rows = items.length
+    ? items
+    : DEFAULT_WORKBOOK_CODES.map((code) => ({ paper_code: code }));
+  const out: string[] = [];
+  for (const item of rows) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Record<string, unknown>;
+    const explicit = zenlerIdFromComboStoryField(row.zenler_course_id);
+    const code = String(row.paper_code ?? '').trim().toUpperCase();
+    const id = explicit || WORKBOOK_ZENLER_BY_CODE[code] || '';
+    if (id && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
 export function normalizeComboStorySlug(raw: unknown): string {
   return String(raw ?? '')
     .trim()
@@ -178,7 +238,16 @@ export async function resolveMultiCourseAllowlistFromStorySlug(
   singlePurchase: boolean;
 } | null> {
   const content = await loadMultiCourseStoryContent(comboStorySlug);
-  if (!content || content.component !== 'multi_course_page') return null;
+  if (!content) return null;
+  if (content.component === 'interactive_workbook_page') {
+    return {
+      allowlist: extractInteractiveWorkbookZenlerIds(content),
+      comboZenlerCourseId: '',
+      selectionCount: 1,
+      singlePurchase: false,
+    };
+  }
+  if (content.component !== 'multi_course_page') return null;
 
   const allowlist = extractMultiCoursePaperZenlerIds(content);
   const comboZenlerCourseId = zenlerIdFromComboStoryField(content.zenler_course_id);

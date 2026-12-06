@@ -182,8 +182,46 @@ function discountPercentBetween(listAmount: number, chargeAmount: number): numbe
 }
 
 /**
+ * Workbook bundle tiers. A saved Storyblok tier list replaces these.
+ * One workbook stays at the vault price. Keep the defaults in step with
+ * vls-web `DEFAULT_WORKBOOK_TIERS`.
+ */
+export function workbookBundleDiscountPercent(
+  content: Record<string, unknown> | null | undefined,
+  count: number,
+): number {
+  const rows = Array.isArray(content?.tiers) ? content.tiers : [];
+  const parsed: Array<{ min: number; percent: number }> = [];
+  for (const tier of rows) {
+    if (!tier || typeof tier !== 'object') continue;
+    const row = tier as Record<string, unknown>;
+    const minRaw = typeof row.min_books === 'string' ? row.min_books.trim() : row.min_books;
+    const percentRaw = typeof row.discount_percent === 'string' ? row.discount_percent.trim() : row.discount_percent;
+    const min = Number(minRaw);
+    const percent = Number(percentRaw);
+    if (!Number.isFinite(min) || min < 1) continue;
+    if (!Number.isFinite(percent) || percent < 0 || percent > 100) continue;
+    parsed.push({ min: Math.floor(min), percent });
+  }
+  const source = parsed.length
+    ? parsed.sort((a, b) => a.min - b.min)
+    : [
+      { min: 2, percent: 10 },
+      { min: 3, percent: 15 },
+      { min: 5, percent: 22 },
+      { min: 9, percent: 30 },
+    ];
+  let match = 0;
+  for (const tier of source) {
+    if (count >= tier.min && tier.percent > 0) match = tier.percent;
+  }
+  return match;
+}
+
+/**
  * Sum the selected courses for one sitting, then apply the combo discount.
  * A notes pack passes chargeSellingPrice and charges each paper's current offer.
+ * A workbook bundle discounts each paper's vault selling price by the page tier.
  * Courses without exam sessions contribute their default plan to every sitting.
  */
 export function quoteComboCharge(
@@ -191,7 +229,7 @@ export function quoteComboCharge(
   session: { month: number; year: number } | null,
   discountPercent: number = DEFAULT_COMBO_DISCOUNT_PERCENT,
   minCourses: number = COMBO_MIN_COURSES,
-  options?: { chargeSellingPrice?: boolean; evendealsBase?: boolean },
+  options?: { chargeSellingPrice?: boolean; evendealsBase?: boolean; workbookBundle?: boolean },
 ): ComboChargeQuote {
   const minimum = Number.isInteger(minCourses) && minCourses >= 1 ? minCourses : COMBO_MIN_COURSES;
   if (courses.length < minimum) {
@@ -219,8 +257,10 @@ export function quoteComboCharge(
   const chosen: ComboPlanAmount[] = [];
   let list = 0;
   let selling = 0;
-  const evendealsBase = options?.evendealsBase === true;
-  const chargeSellingPrice = !evendealsBase && options?.chargeSellingPrice === true;
+  const workbookBundle = options?.workbookBundle === true;
+  const evendealsBase = !workbookBundle && options?.evendealsBase === true;
+  const chargeSellingPrice = !evendealsBase && !workbookBundle && options?.chargeSellingPrice === true;
+  const sellingBase = evendealsBase || workbookBundle;
   for (const plans of courses) {
     const sessionPlans = plans.filter(isSessionPlan);
     const plan = sessionPlans.length > 0
@@ -235,19 +275,19 @@ export function quoteComboCharge(
     }
     chosen.push(plan);
     list += plan.amount;
-    if (chargeSellingPrice || evendealsBase) selling += sellingUsd(plan);
+    if (chargeSellingPrice || sellingBase) selling += sellingUsd(plan);
   }
 
   const catalogueTotal = roundComboMoney(list);
   const sellingAmountUsd = roundComboMoney(selling);
   const extraPercent = evendealsBase ? accaComboExtraDiscountPercent(courses.length) : discountPercent;
-  const listAmountUsd = evendealsBase ? sellingAmountUsd : catalogueTotal;
-  const chargeAmountUsd = evendealsBase
+  const listAmountUsd = sellingBase ? sellingAmountUsd : catalogueTotal;
+  const chargeAmountUsd = sellingBase
     ? comboDiscountedAmount(sellingAmountUsd, extraPercent)
     : chargeSellingPrice
       ? sellingAmountUsd
       : comboDiscountedAmount(catalogueTotal, discountPercent);
-  const appliedDiscount = evendealsBase
+  const appliedDiscount = sellingBase
     ? extraPercent
     : chargeSellingPrice
       ? discountPercentBetween(catalogueTotal, chargeAmountUsd)
@@ -256,7 +296,7 @@ export function quoteComboCharge(
     throw new ComboBundlePriceError('Pricing is unavailable for this selection.');
   }
 
-  const local = evendealsBase
+  const local = sellingBase
     ? localEvendealsCharge(chosen, extraPercent)
     : chargeSellingPrice
       ? localSellingCharge(chosen)
@@ -403,6 +443,7 @@ export async function priceComboAccessSelection(input: {
   let minCourses = COMBO_MIN_COURSES;
   let chargeSellingPrice = false;
   let evendealsBase = false;
+  let workbookBundle = false;
   const slug = String(input.comboStorySlug ?? '').trim();
   if (isAccaCoursesComboStory(slug)) {
     // EvenDeals price, then 0/10/15% more. The Storyblok percent does not set this pack.
@@ -410,19 +451,27 @@ export async function priceComboAccessSelection(input: {
     evendealsBase = true;
   } else if (slug) {
     const storyContent = await loadMultiCourseStoryContent(slug);
-    const singlePurchase = isSinglePurchaseComboStory(storyContent, slug);
-    if (singlePurchase) {
-      // Each notes paper keeps its current offer. Do not add a second combo percent.
-      discountPercent = 0;
+    if (storyContent?.component === 'interactive_workbook_page') {
+      // Vault selling price, then the bundle tier. Do not use the 35% course-combo default.
+      discountPercent = workbookBundleDiscountPercent(storyContent, ids.length);
       minCourses = 1;
-      chargeSellingPrice = true;
-    } else if (storyContent?.component === 'multi_course_page') {
-      discountPercent = resolveComboDiscountPercent(storyContent.combo_discount_percent);
+      workbookBundle = true;
+    } else {
+      const singlePurchase = isSinglePurchaseComboStory(storyContent, slug);
+      if (singlePurchase) {
+        // Each notes paper keeps its current offer. Do not add a second combo percent.
+        discountPercent = 0;
+        minCourses = 1;
+        chargeSellingPrice = true;
+      } else if (storyContent?.component === 'multi_course_page') {
+        discountPercent = resolveComboDiscountPercent(storyContent.combo_discount_percent);
+      }
     }
   }
 
   return quoteComboCharge(courses, input.session, discountPercent, minCourses, {
     chargeSellingPrice,
     evendealsBase,
+    workbookBundle,
   });
 }
