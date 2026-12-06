@@ -2,6 +2,7 @@ import assert from 'assert';
 import {
   comboPricingZenlerIdFromStoryContent,
   comboZenlerIdsFromEnv,
+  extractInteractiveWorkbookZenlerIds,
   extractMultiCoursePaperZenlerIds,
   isSinglePurchaseComboStory,
 } from './multiCourseStoryblokAllowlist';
@@ -24,6 +25,24 @@ function run(name: string, fn: () => void): void {
 }
 
 console.log('multiCourseAccess tests');
+
+run('workbook bundle allowlist uses the paper catalogue when Zenler is blank', () => {
+  const ids = extractInteractiveWorkbookZenlerIds({
+    component: 'interactive_workbook_page',
+    workbooks: [
+      { paper_code: 'FA1', zenler_course_id: '' },
+      { paper_code: 'FBT', zenler_course_id: '' },
+      { paper_code: 'FM', zenler_course_id: '999' },
+      { paper_code: 'ZZ', zenler_course_id: '' },
+    ],
+  });
+  assert.deepStrictEqual(ids, ['125830', '137212', '999']);
+  assert.deepStrictEqual(extractInteractiveWorkbookZenlerIds({
+    component: 'multi_course_page',
+    workbooks: [{ paper_code: 'FA1' }],
+  }), []);
+});
+
 
 run('parseAccessZenlerCourseIds from array', () => {
   assert.deepStrictEqual(

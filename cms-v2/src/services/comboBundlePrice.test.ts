@@ -4,6 +4,7 @@ import {
   ComboBundlePriceError,
   quoteComboCharge,
   resolveComboDiscountPercent,
+  workbookBundleDiscountPercent,
   sharedComboSessions,
   type ComboPlanAmount,
 } from './comboBundlePrice';
@@ -29,6 +30,31 @@ function run(name: string, fn: () => void): void {
 }
 
 console.log('comboBundlePrice tests');
+
+run('workbook bundle discounts each vault selling price', () => {
+  assert.strictEqual(workbookBundleDiscountPercent(null, 1), 0);
+  assert.strictEqual(workbookBundleDiscountPercent({}, 2), 10);
+  assert.strictEqual(workbookBundleDiscountPercent({}, 4), 15);
+  assert.strictEqual(workbookBundleDiscountPercent({}, 8), 22);
+  assert.strictEqual(workbookBundleDiscountPercent({}, 9), 30);
+  assert.strictEqual(workbookBundleDiscountPercent({
+    tiers: [{ min_books: '2', discount_percent: '12' }],
+  }, 3), 12);
+  const paper = plan({
+    amount: 40,
+    effectiveAmount: 25,
+    displayAmount: 20,
+    displayCurrency: 'GBP',
+  });
+  const quote = quoteComboCharge([[paper], [paper]], null, 10, 1, { workbookBundle: true });
+  assert.strictEqual(quote.listAmountUsd, 50);
+  assert.strictEqual(quote.chargeAmountUsd, 45);
+  assert.strictEqual(quote.discountPercent, 10);
+  assert.strictEqual(quote.presentmentAmount, 36);
+  assert.strictEqual(quote.presentmentCurrency, 'GBP');
+  assert.strictEqual(quote.lines.length, 2);
+  assert.strictEqual(quote.lines[0]?.listAmountUsd, 40);
+});
 
 run('35% off a summed total rounds to cents', () => {
   assert.strictEqual(comboDiscountedAmount(180), 117);
