@@ -78,6 +78,19 @@ run('resend sends the next reminder, and the third again once all three have gon
   }), 3);
 });
 
+run('a workbook reminder does not use the notes enrolment wording', () => {
+  const message = checkoutFollowupMessage({
+    ...base,
+    step: 2,
+    courseTitle: 'ACCA TX and FM Interactive Workbooks',
+    productKind: 'interactive_workbook',
+    courseUrl: 'https://vls-online.com/workbooks/bundle',
+  });
+  assert.equal(message.subject, 'Still thinking about your ACCA TX and FM Interactive Workbooks?');
+  assert.match(message.text, /View the workbook: https:\/\/vls-online.com\/workbooks\/bundle/);
+  assert.doesNotMatch(message.text, /enrolling|notes|pdf|download/i);
+});
+
 run('the course title is escaped in the HTML', () => {
   const message = checkoutFollowupMessage({ ...base, step: 1, courseTitle: 'A <b>bold</b> course' });
   assert.doesNotMatch(message.html, /<b>bold<\/b>/);

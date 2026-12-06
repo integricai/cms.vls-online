@@ -201,7 +201,10 @@ function renderBrandedEmail(input: {
 export function studentPaymentAccessInstructions(input: {
   email: string;
   access?: ZenlerEnrollmentEmailContext | null;
+  /** Notes and courses leave this unset. A workbook uses the school, with workbook wording. */
+  product?: 'interactive_workbook';
 }): { text: string; html: string } {
+  if (input.product === 'interactive_workbook') return workbookPaymentAccessInstructions(input);
   const to = input.email;
   const access = input.access;
   const loginUrl = access?.courseAccessUrl ?? VLS_SCHOOL_LOGIN_URL;
@@ -290,6 +293,177 @@ ${p(`If you are a new student, create your account at <a href="https://school.vl
 }
 
 /**
+ * Same school sign-in as a course, described as an interactive workbook.
+ * There is no PDF and no download link: the buyer opens it under My Courses.
+ */
+function workbookPaymentAccessInstructions(input: {
+  email: string;
+  access?: ZenlerEnrollmentEmailContext | null;
+}): { text: string; html: string } {
+  const to = input.email;
+  const access = input.access;
+  const loginUrl = access?.courseAccessUrl ?? VLS_SCHOOL_LOGIN_URL;
+  const waiting = 'Your interactive workbook will appear under My Courses.';
+  const waitingHtml = `Your interactive workbook will appear under <strong>My Courses</strong>.`;
+
+  if (access?.isNewZenlerUser && access.studentChosePassword && !access.temporaryPassword) {
+    return {
+      text: `
+Sign in at: ${VLS_SCHOOL_LOGIN_URL}
+Email: ${to}
+
+Use the password you chose when you paid. ${waiting}
+
+`,
+      html: `
+${p(`Please use the button below to sign in to the school.`)}
+${ctaButton(VLS_SCHOOL_LOGIN_URL, 'Log in to the school')}
+${p(`<strong style="color:${BRAND.navy};">Email:</strong> ${esc(to)}`)}
+${p(`Use the password you chose when you paid. ${waitingHtml}`)}`,
+    };
+  }
+
+  if (access?.isNewZenlerUser && access.temporaryPassword) {
+    return {
+      text: `
+Open your interactive workbook at: ${loginUrl}
+Email: ${to}
+Temporary password: ${access.temporaryPassword}
+
+Please log in and change your password after your first sign-in. ${waiting}
+
+`,
+      html: `
+${p(`Please use the button below to open your interactive workbook.`)}
+${ctaButton(loginUrl, 'Open your interactive workbook')}
+${p(`<strong style="color:${BRAND.navy};">Email:</strong> ${esc(to)}<br>
+<strong style="color:${BRAND.navy};">Temporary password:</strong> ${esc(access.temporaryPassword)}`)}
+${p(`Please log in and change your password after your first sign-in. ${waitingHtml}`)}`,
+    };
+  }
+
+  if (access?.isNewZenlerUser) {
+    return {
+      text: `
+We created a VLS school account for ${to}, but this message does not include a temporary password.
+
+Set your password at: ${VLS_SCHOOL_PASSWORD_RESET_URL}
+Use the same email address you used for payment.
+
+Then sign in at: ${loginUrl}
+${waiting}
+
+`,
+      html: `
+${p(`We created a VLS school account for <strong>${esc(to)}</strong>, but this message does not include a temporary password.`)}
+${p(`Set your password with the button below, using the same email address you used for payment.`)}
+${ctaButton(VLS_SCHOOL_PASSWORD_RESET_URL, 'Set your password')}
+${p(`Then sign in at <a href="${esc(loginUrl)}" style="color:${BRAND.navySoft};">${esc(loginUrl)}</a>. ${waitingHtml}`)}`,
+    };
+  }
+
+  if (access?.zenlerEnrollmentStatus.startsWith('enrolled')) {
+    return {
+      text: `
+Open your interactive workbook at: ${loginUrl}
+Sign in with your existing VLS school account. ${waiting}
+
+`,
+      html: `
+${p(`Please use the button below to open your interactive workbook.`)}
+${ctaButton(loginUrl, 'Open your interactive workbook')}
+${p(`Sign in with your existing VLS school account. ${waitingHtml}`)}`,
+    };
+  }
+
+  return {
+    text: `
+Open your interactive workbook at: ${loginUrl}
+If you are a new student, create your account at https://school.vls-online.com/register using the same email address you used for payment. ${waiting}
+
+`,
+    html: `
+${p(`Please use the button below to open your interactive workbook.`)}
+${ctaButton(loginUrl, 'Open your interactive workbook')}
+${p(`If you are a new student, create your account at <a href="https://school.vls-online.com/register" style="color:${BRAND.navySoft};">school.vls-online.com/register</a> using the same email address you used for payment. ${waitingHtml}`)}`,
+  };
+}
+
+function workbookStagingPurchaseConfirmation(input: {
+  name: string;
+  email: string;
+  courseTitle: string;
+  amountLabel: string;
+  loginUrl: string;
+  isNewZenlerUser: boolean;
+  temporaryPassword: string | null;
+  zenlerEnrollmentStatus: string;
+}): { subject: string; text: string; html: string } | null {
+  const name = input.name.trim() || 'Student';
+  const title = input.courseTitle.trim();
+  const subject = `Your ${title} — VLS Online`;
+  const enrolled = input.zenlerEnrollmentStatus.toLowerCase().startsWith('enrolled');
+
+  if (input.isNewZenlerUser && input.temporaryPassword) {
+    const text = `Hi ${name},
+
+Thank you! Your purchase was successful.
+
+Workbook: ${title}
+Price: ${input.amountLabel}
+Email: ${input.email}
+Temporary password: ${input.temporaryPassword}
+
+Please sign in to the school and change this password. Your interactive workbook will appear under My Courses.
+
+${input.loginUrl}
+
+Kind regards,
+VLS Online`;
+    const bodyHtml = `
+${p(`Hi ${esc(name)},`)}
+${p(`Thank you! Your purchase was successful.`)}
+${detailTable([
+    { label: 'Workbook', value: title },
+    { label: 'Price', value: input.amountLabel },
+    { label: 'Email', value: input.email },
+    { label: 'Temporary password', value: input.temporaryPassword },
+  ])}
+${p(`Please sign in to the school and change this password. Your interactive workbook will appear under <strong>My Courses</strong>.`)}
+${ctaButton(input.loginUrl, 'Sign in to the school')}`;
+    return { subject, text, html: bodyHtml };
+  }
+
+  if (!input.isNewZenlerUser && enrolled) {
+    const text = `Hi ${name},
+
+Thank you! Your purchase was successful.
+
+Workbook: ${title}
+Price: ${input.amountLabel}
+
+Sign in to the school with the login you already use. Your interactive workbook will appear under My Courses.
+
+${input.loginUrl}
+
+Kind regards,
+VLS Online`;
+    const bodyHtml = `
+${p(`Hi ${esc(name)},`)}
+${p(`Thank you! Your purchase was successful.`)}
+${detailTable([
+    { label: 'Workbook', value: title },
+    { label: 'Price', value: input.amountLabel },
+  ])}
+${p(`Sign in to the school with the login you already use. Your interactive workbook will appear under <strong>My Courses</strong>.`)}
+${ctaButton(input.loginUrl, 'Sign in to the school')}`;
+    return { subject, text, html: bodyHtml };
+  }
+
+  return null;
+}
+
+/**
  * Payment-first purchases skip the account form. New students receive a temporary
  * password. Returning students are told to use the school login they already have.
  * A buyer who chose a password at checkout keeps the older confirmation.
@@ -303,7 +477,9 @@ export function stagingPurchaseConfirmation(input: {
   isNewZenlerUser: boolean;
   temporaryPassword: string | null;
   zenlerEnrollmentStatus: string;
+  product?: 'interactive_workbook';
 }): { subject: string; text: string; html: string } | null {
+  if (input.product === 'interactive_workbook') return workbookStagingPurchaseConfirmation(input);
   const name = input.name.trim() || 'Student';
   const subject = 'Payment confirmation - VLS Online';
   const enrolled = input.zenlerEnrollmentStatus.toLowerCase().startsWith('enrolled');
@@ -424,6 +600,7 @@ ${p(`If you have any questions, please reply to this email or contact our suppor
     return true;
   }
 
+  const workbook = order.productKind === 'interactive_workbook';
   const staged = stagingPurchaseConfirmation({
     name,
     email: to,
@@ -433,6 +610,7 @@ ${p(`If you have any questions, please reply to this email or contact our suppor
     isNewZenlerUser: access?.isNewZenlerUser === true,
     temporaryPassword: access?.temporaryPassword ?? null,
     zenlerEnrollmentStatus: access?.zenlerEnrollmentStatus ?? '',
+    product: workbook ? 'interactive_workbook' : undefined,
   });
   if (staged) {
     await sendEmail({
@@ -440,15 +618,58 @@ ${p(`If you have any questions, please reply to this email or contact our suppor
       subject: staged.subject,
       text: staged.text,
       html: renderBrandedEmail({
-        title: 'Payment confirmation',
-        preheader: `Payment confirmed for ${order.courseTitle} — ${amount}`,
+        title: workbook ? order.courseTitle : 'Payment confirmation',
+        preheader: workbook
+          ? `Your ${order.courseTitle} is ready in the school`
+          : `Payment confirmed for ${order.courseTitle} — ${amount}`,
         bodyHtml: staged.html,
       }),
     });
     return true;
   }
 
-  const accessInstructions = studentPaymentAccessInstructions({ email: to, access });
+  const accessInstructions = studentPaymentAccessInstructions({
+    email: to,
+    access,
+    product: workbook ? 'interactive_workbook' : undefined,
+  });
+
+  if (workbook) {
+    const text = `Hi ${name},
+
+Thank you for your payment.
+
+We have received your payment for your ${order.courseTitle}.
+
+Workbook: ${order.courseTitle}
+Amount paid: ${amount}
+
+Your payment has been confirmed.
+${accessInstructions.text}
+Kind regards,
+VLS Online`;
+    const bodyHtml = `
+${p(`Hi ${esc(name)},`)}
+${p(`Thank you for your payment.`)}
+${p(`We have received your payment for your <strong>${esc(order.courseTitle)}</strong>.`)}
+${detailTable([
+    { label: 'Workbook', value: order.courseTitle },
+    { label: 'Amount paid', value: amount },
+  ])}
+${p(`Your payment has been confirmed.`)}
+${accessInstructions.html}`;
+    await sendEmail({
+      to,
+      subject: `Your ${order.courseTitle} — VLS Online`,
+      text,
+      html: renderBrandedEmail({
+        title: order.courseTitle,
+        preheader: `Your ${order.courseTitle} is ready in the school`,
+        bodyHtml,
+      }),
+    });
+    return true;
+  }
 
   const text = `Hi ${name},
 
@@ -605,6 +826,41 @@ export async function sendStudentRefundConfirmation(order: PaymentOrder): Promis
   const option = order.optionType || 'Course payment';
   const amount = formatAmount(order);
   const hasCourse = orderHasSchoolCourse(order);
+  if (order.productKind === 'interactive_workbook') {
+    const text = `Hi ${name},
+
+We have initiated a refund for your VLS Online purchase.
+
+Workbook: ${order.courseTitle}
+Refund amount: ${amount}
+
+Your interactive workbook access has been revoked. The refund will be returned to your original payment method and should appear within 5–10 business days, depending on your bank.
+
+If you have any questions, please reply to this email or contact our support team.
+
+Kind regards,
+VLS Online`;
+    const bodyHtml = `
+${p(`Hi ${esc(name)},`)}
+${p(`We have initiated a refund for your VLS Online purchase.`)}
+${detailTable([
+    { label: 'Workbook', value: order.courseTitle },
+    { label: 'Refund amount', value: amount },
+  ])}
+${p(`Your interactive workbook access has been revoked. The refund will be returned to your original payment method and should appear within <strong>5–10 business days</strong>, depending on your bank.`)}
+${p(`If you have any questions, please reply to this email or contact our support team.`)}`;
+    await sendEmail({
+      to,
+      subject: `Refund for your ${order.courseTitle} — VLS Online`,
+      text,
+      html: renderBrandedEmail({
+        title: 'Refund confirmation',
+        preheader: `Refund initiated for your ${order.courseTitle} — ${amount}`,
+        bodyHtml,
+      }),
+    });
+    return true;
+  }
   const itemLabel = hasCourse ? 'Course' : 'Description';
   const accessNote = hasCourse
     ? 'Your course access has been revoked. The refund will be returned to your original payment method and should appear within 5–10 business days, depending on your bank.'
@@ -731,6 +987,28 @@ export async function sendAdminPaymentNotification(order: PaymentOrder): Promise
 
   const amount = formatAmount(order);
   const hasCourse = orderHasSchoolCourse(order);
+  if (order.productKind === 'interactive_workbook') {
+    const text = `Student name: ${order.studentName ?? ''}
+Student email: ${order.studentEmail ?? order.providerCustomerEmail ?? order.stripeCustomerEmail ?? ''}
+Workbook: ${order.courseTitle}
+Amount paid: ${amount}
+Provider: ${order.provider}
+Checkout ID: ${order.providerCheckoutId ?? order.stripeCheckoutSessionId ?? ''}
+Payment date/time: ${order.paidAt?.toISOString() ?? ''}`;
+    await sendEmail({
+      to,
+      subject: `New interactive workbook payment received - ${order.courseTitle}`,
+      text,
+      html: `<p><strong>Student name:</strong> ${esc(order.studentName)}</p>
+<p><strong>Student email:</strong> ${esc(order.studentEmail ?? order.providerCustomerEmail ?? order.stripeCustomerEmail)}</p>
+<p><strong>Workbook:</strong> ${esc(order.courseTitle)}</p>
+<p><strong>Amount paid:</strong> ${esc(amount)}</p>
+<p><strong>Provider:</strong> ${esc(order.provider)}</p>
+<p><strong>Checkout ID:</strong> ${esc(order.providerCheckoutId ?? order.stripeCheckoutSessionId)}</p>
+<p><strong>Payment date/time:</strong> ${esc(order.paidAt?.toISOString())}</p>`,
+    });
+    return true;
+  }
   const itemLabel = hasCourse ? 'Course title' : 'Description';
   const text = `Student name: ${order.studentName ?? ''}
 Student email: ${order.studentEmail ?? order.providerCustomerEmail ?? order.stripeCustomerEmail ?? ''}
@@ -766,6 +1044,8 @@ export interface CheckoutFollowupEmailInput {
   /** Used in the greeting. Omitted when the checkout never captured a name. */
   firstName?: string | null;
   courseTitle: string;
+  /** Workbook reminders name the workbook and link to its page. Notes leave this unset. */
+  productKind?: 'interactive_workbook' | null;
   /** Course page on the website, e.g. https://vls-online.com/courses/acca-fr-financial-reporting */
   courseUrl: string;
   unsubscribeUrl: string;
@@ -790,6 +1070,44 @@ function followupGreeting(firstName: string | null | undefined): string {
   return name ? `Hello ${name},` : 'Hello,';
 }
 
+function workbookFollowupCopy(course: string) {
+  return {
+    1: {
+      subject: `You didn't finish your ${course}`,
+      title: 'Your workbook checkout is not finished',
+      preheader: `Pick up where you left off with your ${course}.`,
+      lines: [
+        `You started checkout for your ${course}, but payment did not go through. Nothing has been charged.`,
+        'You can pick it up on the workbook page. After you pay, sign in to the school and open it under My Courses.',
+      ],
+      button: 'Continue to your workbook',
+      extra: 'If your card was declined, your bank may be blocking an international online payment. Trying another card usually works, or reply and we can help you pay another way.',
+    },
+    2: {
+      subject: `Still thinking about your ${course}?`,
+      title: 'Still thinking it over?',
+      preheader: `Any questions about your ${course}? We're happy to help.`,
+      lines: [
+        `You recently started checkout for your ${course}.`,
+        'If something held you back, tell us and we will answer it.',
+      ],
+      button: 'View the workbook',
+      extra: null,
+    },
+    3: {
+      subject: `Last reminder: your ${course}`,
+      title: 'One last reminder',
+      preheader: `Your ${course} is still available.`,
+      lines: [
+        `This is our last email about your ${course}.`,
+        'You can buy it from the workbook page whenever you are ready. It opens online in the school, under My Courses.',
+      ],
+      button: 'Open the workbook page',
+      extra: null,
+    },
+  };
+}
+
 export function checkoutFollowupMessage(input: CheckoutFollowupEmailInput): { subject: string; text: string; html: string } {
   const course = input.courseTitle.replace(/\s+/g, ' ').trim();
   const greeting = followupGreeting(input.firstName);
@@ -804,7 +1122,7 @@ export function checkoutFollowupMessage(input: CheckoutFollowupEmailInput): { su
     ? p(`Questions, or trouble paying? Reply to this email or <a href="${esc(whatsappUrl)}" style="color:${BRAND.navySoft};font-weight:600;">message us on WhatsApp</a>.`)
     : p('Questions, or trouble paying? Just reply to this email and our team will help.');
 
-  const copy = {
+  const notesCopy = {
     1: {
       subject: `You didn't finish enrolling in ${course}`,
       title: 'Your enrolment is not finished',
@@ -838,7 +1156,8 @@ export function checkoutFollowupMessage(input: CheckoutFollowupEmailInput): { su
       button: 'Enrol now',
       extra: null,
     },
-  }[input.step];
+  };
+  const copy = (input.productKind === 'interactive_workbook' ? workbookFollowupCopy(course) : notesCopy)[input.step];
 
   const unsubscribeText = `Don't want these reminders? Unsubscribe: ${input.unsubscribeUrl}`;
   const text = [

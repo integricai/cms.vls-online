@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { customPaymentOfferMessage, stagingPurchaseConfirmation, studentPaymentAccessInstructions } from './paymentEmails';
+import { checkoutFollowupMessage, customPaymentOfferMessage, stagingPurchaseConfirmation, studentPaymentAccessInstructions } from './paymentEmails';
 import { enrollmentStatusBlocksAccessEmail, schoolAccessState, VLS_SCHOOL_LOGIN_URL, VLS_SCHOOL_PASSWORD_RESET_URL } from './schoolAccess';
 
 const login = VLS_SCHOOL_LOGIN_URL;
@@ -244,4 +244,56 @@ run('uses the description and omits course access when no course is selected', (
   assert.match(message.text, /https:\/\/checkout\.stripe\.com\/c\/pay\/cs_live_456/);
   assert.match(message.text, /https:\/\/vls-online\.com/);
   assert.doesNotMatch(message.text, /staging\.vls-online\.com/);
+});
+
+run('a workbook confirmation names the interactive workbook and the school', () => {
+  const access = studentPaymentAccessInstructions({
+    email: 'ada@vls-online.com',
+    product: 'interactive_workbook',
+    access: {
+      isNewZenlerUser: false,
+      temporaryPassword: null,
+      courseAccessUrl: login,
+      zenlerEnrollmentStatus: 'enrolled',
+    },
+  });
+  assert.match(access.text, /Open your interactive workbook at:/);
+  assert.match(access.text, /under My Courses/);
+  assert.match(access.html, /Open your interactive workbook/);
+  assert.doesNotMatch(`${access.text}\n${access.html}`, /notes|pdf|download/i);
+  assert.doesNotMatch(access.text, /Access your course/);
+
+  const staged = stagingPurchaseConfirmation({
+    name: 'Ada',
+    email: 'ada@vls-online.com',
+    courseTitle: 'ACCA TX Interactive Workbook',
+    amountLabel: '£39.00',
+    loginUrl: login,
+    isNewZenlerUser: false,
+    temporaryPassword: null,
+    zenlerEnrollmentStatus: 'enrolled',
+    product: 'interactive_workbook',
+  });
+  assert.ok(staged);
+  assert.equal(staged.subject, 'Your ACCA TX Interactive Workbook — VLS Online');
+  assert.match(staged.text, /Workbook: ACCA TX Interactive Workbook/);
+  assert.match(staged.text, /under My Courses/);
+  assert.doesNotMatch(staged.text, /Course:/);
+  assert.doesNotMatch(`${staged.text}\n${staged.html}`, /notes|pdf|download/i);
+});
+
+run('a workbook reminder links to the workbook page', () => {
+  const message = checkoutFollowupMessage({
+    step: 1,
+    courseTitle: 'ACCA TX Interactive Workbook',
+    productKind: 'interactive_workbook',
+    courseUrl: 'https://vls-online.com/workbooks/acca-tx',
+    unsubscribeUrl: 'https://api.cms.vls-online.com/api/public/checkout-followups/unsubscribe?token=abc',
+    whatsappNumber: null,
+  });
+  assert.equal(message.subject, "You didn't finish your ACCA TX Interactive Workbook");
+  assert.match(message.text, /workbook page/);
+  assert.match(message.text, /under My Courses/);
+  assert.match(message.html, /workbooks\/acca-tx/);
+  assert.doesNotMatch(`${message.subject}\n${message.text}`, /notes|pdf|download|enrolling in/i);
 });

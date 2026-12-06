@@ -31,6 +31,7 @@ import {
   type PaymentProviderId,
 } from '../services/payments/types';
 import { parseCheckoutAttribution, resolveCheckoutEnvironment } from '../services/attribution';
+import { readWorkbookPurchase } from '../services/workbookPurchase';
 import { addCheckoutMoney } from '../services/checkoutBookAddon';
 import {
   CheckoutAddonError,
@@ -1029,6 +1030,8 @@ async function createGeoPriceCheckout(req: Request, res: Response, next: NextFun
     }
     const legacyBook = listedBookIds.length === 0 ? bookAddons[0] ?? null : null;
 
+    const workbookPurchase = readWorkbookPurchase(req.body);
+    const displayTitle = workbookPurchase?.title ?? course.name;
     const order = await createPaymentOrder({
       paymentOptionId: null,
       courseId: course.id,
@@ -1036,7 +1039,9 @@ async function createGeoPriceCheckout(req: Request, res: Response, next: NextFun
       customerId: customer?.id ?? null,
       zenlerCourseId: course.zenlerCourseId,
       accessZenlerCourseIds,
-      courseTitle: course.name,
+      courseTitle: displayTitle,
+      productKind: workbookPurchase?.kind ?? null,
+      productPath: workbookPurchase?.path ?? null,
       optionType,
       studentName: customerInput.studentName,
       studentEmail: schoolPassword.email,
@@ -1060,7 +1065,7 @@ async function createGeoPriceCheckout(req: Request, res: Response, next: NextFun
     }
     if (bookAddons.length || upsellOffers.length) {
       await savePaymentOrderCheckoutLines(order.id, [
-        { kind: 'course', name: course.name, amount: courseChargeAmount },
+        { kind: 'course', name: displayTitle, amount: courseChargeAmount },
         ...bookAddons.map((book) => ({ kind: 'book' as const, name: book.title, amount: book.amount })),
         ...upsellOffers.map((offer) => ({ kind: 'upsell' as const, name: offer.title, amount: offer.chargeAmount })),
       ]);
@@ -1087,8 +1092,8 @@ async function createGeoPriceCheckout(req: Request, res: Response, next: NextFun
         courseId: course.id,
         coursePriceId: resolved.price.id,
         zenlerCourseId: course.zenlerCourseId,
-        courseTitle: course.name,
-        paymentCardTitle: `${course.name} — ${optionType}`,
+        courseTitle: displayTitle,
+        paymentCardTitle: workbookPurchase ? workbookPurchase.title : `${course.name} — ${optionType}`,
         amount: courseChargeAmount,
         currency: chargeCurrency,
         studentEmail: schoolPassword.email,
