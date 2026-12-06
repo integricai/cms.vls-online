@@ -17,6 +17,9 @@ export interface PaymentOrder {
   /** Upsell courses ticked on checkout C. Enrolled with the course that was purchased. */
   upsellZenlerCourseIds?: string[];
   courseTitle: string;
+  /** interactive_workbook when the buyer purchased a workbook, not the notes course behind it. */
+  productKind?: string | null;
+  productPath?: string | null;
   optionType: string | null;
   studentName: string | null;
   studentEmail: string | null;
@@ -79,6 +82,8 @@ interface DbRow {
   access_zenler_course_ids: string[] | null;
   upsell_zenler_course_ids?: string[] | null;
   course_title: string;
+  product_kind?: string | null;
+  product_path?: string | null;
   option_type: string | null;
   student_name: string | null;
   student_email: string | null;
@@ -142,6 +147,8 @@ function rowToOrder(row: DbRow): PaymentOrder {
     accessZenlerCourseIds: row.access_zenler_course_ids ?? [],
     upsellZenlerCourseIds: row.upsell_zenler_course_ids ?? [],
     courseTitle: row.course_title,
+    productKind: row.product_kind ?? null,
+    productPath: row.product_path ?? null,
     optionType: row.option_type,
     studentName: row.student_name,
     studentEmail: row.student_email,
@@ -202,6 +209,8 @@ export async function createPaymentOrder(data: {
   zenlerCourseId: string;
   accessZenlerCourseIds?: string[] | null;
   courseTitle: string;
+  productKind?: string | null;
+  productPath?: string | null;
   optionType: string | null;
   studentName: string | null;
   studentEmail: string | null;
@@ -215,6 +224,7 @@ export async function createPaymentOrder(data: {
   environment?: CheckoutEnvironment | null;
   provider?: PaymentProviderId | null;
 }): Promise<PaymentOrder> {
+  await ensurePaymentOrderWorkbookProduct();
   const attr = data.attribution;
   const environment = data.environment
     ?? attr?.environment
@@ -223,6 +233,7 @@ export async function createPaymentOrder(data: {
   const rows = await sql`
     INSERT INTO payment_orders
       (payment_option_id, course_id, course_price_id, customer_id, zenler_course_id, access_zenler_course_ids, course_title,
+       product_kind, product_path,
        option_type, student_name, student_email, student_phone, country_code, amount, currency, duration_days, discount_percent,
        provider,
        gclid, gbraid, wbraid, fbclid, fbp, fbc,
@@ -230,7 +241,8 @@ export async function createPaymentOrder(data: {
        landing_page, checkout_environment, attr_user_agent, attr_client_ip, attr_captured_at)
     VALUES
       (${data.paymentOptionId ?? null}, ${data.courseId ?? null}, ${data.coursePriceId ?? null},
-       ${data.customerId ?? null}, ${data.zenlerCourseId}, ${data.accessZenlerCourseIds ?? null}, ${data.courseTitle}, ${data.optionType},
+       ${data.customerId ?? null}, ${data.zenlerCourseId}, ${data.accessZenlerCourseIds ?? null}, ${data.courseTitle},
+       ${data.productKind ?? null}, ${data.productPath ?? null}, ${data.optionType},
        ${data.studentName}, ${data.studentEmail}, ${data.studentPhone ?? null}, ${data.countryCode ?? null},
        ${data.amount}, ${data.currency}, ${data.durationDays ?? null}, ${data.discountPercent ?? null},
        ${provider},
@@ -254,6 +266,22 @@ export async function savePaymentOrderUpsells(orderId: number, zenlerCourseIds: 
     SET upsell_zenler_course_ids = ${ids}
     WHERE id = ${orderId}
   `;
+}
+
+let paymentOrderWorkbookReady: Promise<void> | null = null;
+
+/** Columns that keep a workbook purchase distinct from the notes course it enrols. */
+export function ensurePaymentOrderWorkbookProduct(): Promise<void> {
+  paymentOrderWorkbookReady ??= (async () => {
+    try {
+      await sql`ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS product_kind TEXT`;
+      await sql`ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS product_path TEXT`;
+    } catch (err) {
+      paymentOrderWorkbookReady = null;
+      throw err;
+    }
+  })();
+  return paymentOrderWorkbookReady;
 }
 
 export async function attachCheckoutSession(

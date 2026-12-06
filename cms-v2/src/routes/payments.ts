@@ -28,6 +28,7 @@ import {
   type PaymentProviderId,
 } from '../services/payments/types';
 import { parseCheckoutAttribution, resolveCheckoutEnvironment } from '../services/attribution';
+import { readWorkbookPurchase } from '../services/workbookPurchase';
 import { addCheckoutMoney } from '../services/checkoutBookAddon';
 import {
   CheckoutAddonError,
@@ -1006,6 +1007,8 @@ async function createGeoPriceCheckout(req: Request, res: Response, next: NextFun
     }
     const legacyBook = listedBookIds.length === 0 ? bookAddons[0] ?? null : null;
 
+    const workbookPurchase = readWorkbookPurchase(req.body);
+    const displayTitle = workbookPurchase?.title ?? course.name;
     const order = await createPaymentOrder({
       paymentOptionId: null,
       courseId: course.id,
@@ -1013,7 +1016,9 @@ async function createGeoPriceCheckout(req: Request, res: Response, next: NextFun
       customerId: customer?.id ?? null,
       zenlerCourseId: course.zenlerCourseId,
       accessZenlerCourseIds,
-      courseTitle: course.name,
+      courseTitle: displayTitle,
+      productKind: workbookPurchase?.kind ?? null,
+      productPath: workbookPurchase?.path ?? null,
       optionType,
       studentName: customerInput.studentName,
       studentEmail: schoolPassword.email,
@@ -1061,8 +1066,8 @@ async function createGeoPriceCheckout(req: Request, res: Response, next: NextFun
         courseId: course.id,
         coursePriceId: resolved.price.id,
         zenlerCourseId: course.zenlerCourseId,
-        courseTitle: course.name,
-        paymentCardTitle: `${course.name} — ${optionType}`,
+        courseTitle: displayTitle,
+        paymentCardTitle: workbookPurchase ? workbookPurchase.title : `${course.name} — ${optionType}`,
         amount: courseChargeAmount,
         currency: chargeCurrency,
         studentEmail: schoolPassword.email,
