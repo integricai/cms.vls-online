@@ -145,26 +145,34 @@ const QUOTE_CACHE_MAX_ENTRIES = 5_000;
  * asked again. Holding the in-flight promise lets the second ask share the first.
  * Checkout still calls applyEvenDealsPricing, which never uses this cache.
  */
-const quoteCache = new Map<string, { expiresAt: number; quote: Promise<EvenDealsQuote | null> }>();
+const quoteCache = new Map<string, {
+  expiresAt: number;
+  result: Promise<{ quote: EvenDealsQuote | null; lookupFailed: boolean }>;
+}>();
 
-/** Course-page lookup. A failed request shows the list price so the page still loads. */
-export async function fetchEvenDealsQuote(
+/**
+ * Course-page lookup. A failed request is not cached, so the next view can ask again.
+ * The page can still show the list price. ACCA combo checkout refuses the pack instead.
+ */
+export async function fetchEvenDealsQuoteResult(
   ipAddress: string | null | undefined,
   productId?: string | null,
-): Promise<EvenDealsQuote | null> {
+): Promise<{ quote: EvenDealsQuote | null; lookupFailed: boolean }> {
   const key = `${String(ipAddress ?? '').trim()}|${resolveEvenDealsProductId(productId) ?? ''}`;
   const now = Date.now();
   const cached = quoteCache.get(key);
-  if (cached && cached.expiresAt > now) return cached.quote;
+  if (cached && cached.expiresAt > now) return cached.result;
 
   const entry = {
     expiresAt: now + QUOTE_CACHE_TTL_MS,
-    quote: requestEvenDealsQuote(ipAddress, productId).catch((err: unknown) => {
-      // Ask again next time rather than keep a failure for 15 minutes.
-      if (quoteCache.get(key) === entry) quoteCache.delete(key);
-      if (err instanceof EvenDealsUnavailableError) return null;
-      throw err;
-    }),
+    result: requestEvenDealsQuote(ipAddress, productId).then(
+      (quote) => ({ quote, lookupFailed: false }),
+      (err: unknown) => {
+        if (quoteCache.get(key) === entry) quoteCache.delete(key);
+        if (err instanceof EvenDealsUnavailableError) return { quote: null, lookupFailed: true };
+        throw err;
+      },
+    ),
   };
   quoteCache.delete(key);
   quoteCache.set(key, entry);
@@ -172,7 +180,15 @@ export async function fetchEvenDealsQuote(
     const oldest = quoteCache.keys().next().value;
     if (oldest !== undefined) quoteCache.delete(oldest);
   }
-  return entry.quote;
+  return entry.result;
+}
+
+export async function fetchEvenDealsQuote(
+  ipAddress: string | null | undefined,
+  productId?: string | null,
+): Promise<EvenDealsQuote | null> {
+  const result = await fetchEvenDealsQuoteResult(ipAddress, productId);
+  return result.quote;
 }
 
 export function applyEvenDealsQuote(
