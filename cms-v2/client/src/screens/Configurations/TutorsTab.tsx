@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { Course, Tutor } from '../../../../shared/types';
+import {
+  TUTOR_QUALIFICATIONS,
+  TUTOR_SUBJECTS,
+  isTutorQualification,
+  type TutorQualification,
+} from '../../../../shared/tutorSubjects';
 
 type TutorDraft = {
   id?: number;
@@ -12,6 +18,8 @@ type TutorDraft = {
   initials: string;
   isActive: boolean;
   commissionPercent: string;
+  qualification: TutorQualification | '';
+  subjects: string[];
   courseIds: number[];
 };
 
@@ -25,6 +33,8 @@ function emptyDraft(): TutorDraft {
     initials: '',
     isActive: true,
     commissionPercent: '0',
+    qualification: '',
+    subjects: [],
     courseIds: [],
   };
 }
@@ -40,6 +50,8 @@ function tutorToDraft(tutor: Tutor): TutorDraft {
     initials: tutor.initials ?? '',
     isActive: tutor.isActive,
     commissionPercent: String(tutor.commissionPercent ?? 0),
+    qualification: isTutorQualification(tutor.qualification) ? tutor.qualification : '',
+    subjects: tutor.subjects ?? [],
     courseIds: tutor.courseIds ?? [],
   };
 }
@@ -89,6 +101,23 @@ export default function TutorsTab() {
     }));
   }
 
+  function setQualification(value: string) {
+    const qualification = isTutorQualification(value) ? value : '';
+    setDraft(prev => {
+      const allowed = qualification ? TUTOR_SUBJECTS[qualification].map(s => s.code) : [];
+      return { ...prev, qualification, subjects: prev.subjects.filter(code => allowed.includes(code)) };
+    });
+  }
+
+  function toggleSubject(code: string) {
+    setDraft(prev => ({
+      ...prev,
+      subjects: prev.subjects.includes(code)
+        ? prev.subjects.filter(c => c !== code)
+        : [...prev.subjects, code],
+    }));
+  }
+
   async function saveTutor() {
     if (!draft.name.trim()) {
       setError('Tutor name is required');
@@ -107,6 +136,8 @@ export default function TutorsTab() {
         initials: draft.initials.trim() || null,
         isActive: draft.isActive,
         commissionPercent: Number(draft.commissionPercent || 0),
+        qualification: draft.qualification || null,
+        subjects: draft.subjects,
         courseIds: draft.courseIds,
       };
       if (editingId) {
@@ -143,7 +174,8 @@ export default function TutorsTab() {
       <div className="mb-4">
         <h2 className="mb-1 text-sm font-bold text-slate-700">Tutors</h2>
         <p className="text-xs text-slate-500">
-          Create tutors and assign the courses they teach.
+          Add tutors, choose their qualification and subjects, and assign the courses they teach.
+          Webinar hosts use the name, bio and photo from here.
         </p>
       </div>
 
@@ -185,6 +217,13 @@ export default function TutorsTab() {
               onChange={e => setDraft(d => ({ ...d, commissionPercent: e.target.value }))}
             />
           </label>
+          <label className="text-xs text-slate-600">
+            Qualification
+            <select className="input mt-1" value={draft.qualification} onChange={e => setQualification(e.target.value)}>
+              <option value="">Select qualification</option>
+              {TUTOR_QUALIFICATIONS.map(q => <option key={q} value={q}>{q}</option>)}
+            </select>
+          </label>
           <label className="flex items-end gap-2 pb-2 text-xs text-slate-700">
             <input type="checkbox" checked={draft.isActive} onChange={e => setDraft(d => ({ ...d, isActive: e.target.checked }))} />
             Active
@@ -193,6 +232,53 @@ export default function TutorsTab() {
             Bio
             <textarea className="input mt-1 min-h-[80px]" value={draft.bio} onChange={e => setDraft(d => ({ ...d, bio: e.target.value }))} />
           </label>
+        </div>
+
+        <div className="mt-4">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Subjects{draft.subjects.length > 0 ? ` (${draft.subjects.length} selected)` : ''}
+            </p>
+            {draft.qualification && (
+              <div className="flex gap-2 text-[11px]">
+                <button
+                  type="button"
+                  className="text-[#204280] hover:underline"
+                  onClick={() => setDraft(d => ({ ...d, subjects: d.qualification ? TUTOR_SUBJECTS[d.qualification].map(s => s.code) : [] }))}
+                >
+                  Select all
+                </button>
+                <button type="button" className="text-slate-500 hover:underline" onClick={() => setDraft(d => ({ ...d, subjects: [] }))}>
+                  Clear
+                </button>
+              </div>
+            )}
+          </div>
+          {!draft.qualification ? (
+            <p className="text-xs text-slate-400">Select a qualification to choose subjects.</p>
+          ) : (
+            <div className="grid max-h-56 gap-2 overflow-auto sm:grid-cols-2 lg:grid-cols-3">
+              {TUTOR_SUBJECTS[draft.qualification].map(subject => (
+                <label
+                  key={subject.code}
+                  className={`flex items-start gap-2 rounded border px-3 py-2 text-xs text-slate-700 ${
+                    draft.subjects.includes(subject.code) ? 'border-[#204280] bg-blue-50' : 'border-slate-200'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={draft.subjects.includes(subject.code)}
+                    onChange={() => toggleSubject(subject.code)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <span className="font-medium">{subject.code}</span>
+                    <span className="block text-[11px] text-slate-500">{subject.name}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="mt-4">
@@ -232,12 +318,14 @@ export default function TutorsTab() {
       </div>
 
       <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-        <table className="w-full min-w-[760px] text-left text-xs">
+        <table className="w-full min-w-[920px] text-left text-xs">
           <thead className="bg-slate-50 text-slate-500">
             <tr>
               <th className="px-3 py-2">Name</th>
               <th className="px-3 py-2">Role</th>
               <th className="px-3 py-2">Email</th>
+              <th className="px-3 py-2">Qualification</th>
+              <th className="px-3 py-2">Subjects</th>
               <th className="px-3 py-2">Commission</th>
               <th className="px-3 py-2">Courses</th>
               <th className="px-3 py-2">Active</th>
@@ -246,10 +334,10 @@ export default function TutorsTab() {
           </thead>
           <tbody>
             {loading && (
-              <tr><td colSpan={7} className="px-3 py-8 text-center text-slate-500">Loading…</td></tr>
+              <tr><td colSpan={9} className="px-3 py-8 text-center text-slate-500">Loading…</td></tr>
             )}
             {!loading && tutors.length === 0 && (
-              <tr><td colSpan={7} className="px-3 py-8 text-center text-slate-500">No tutors yet.</td></tr>
+              <tr><td colSpan={9} className="px-3 py-8 text-center text-slate-500">No tutors yet.</td></tr>
             )}
             {!loading && tutors.map(tutor => (
               <tr key={tutor.id} className="border-t border-slate-100">
@@ -259,6 +347,8 @@ export default function TutorsTab() {
                 </td>
                 <td className="px-3 py-2">{tutor.role || '—'}</td>
                 <td className="px-3 py-2">{tutor.email || '—'}</td>
+                <td className="px-3 py-2">{tutor.qualification || '—'}</td>
+                <td className="px-3 py-2">{tutor.subjects?.length ? tutor.subjects.join(', ') : '—'}</td>
                 <td className="px-3 py-2">{tutor.commissionPercent ?? 0}%</td>
                 <td className="px-3 py-2">
                   {(tutor.courseNames?.length ?? tutor.courseIds.length) > 0

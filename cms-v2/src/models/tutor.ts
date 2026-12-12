@@ -1,5 +1,6 @@
 import { sql } from '../db/client';
 import type { Tutor, TutorInput } from '../../shared/types';
+import { cleanTutorSubjects, isTutorQualification, type TutorQualification } from '../../shared/tutorSubjects';
 
 interface DbRow {
   id: number;
@@ -11,6 +12,8 @@ interface DbRow {
   initials: string | null;
   is_active: boolean;
   commission_percent?: string | number | null;
+  qualification?: string | null;
+  subjects?: string[] | null;
   course_ids?: number[];
   course_names?: string[];
   created_at: Date;
@@ -34,11 +37,17 @@ function rowToTutor(row: DbRow): Tutor {
     initials: row.initials,
     isActive: row.is_active,
     commissionPercent: parseCommissionPercent(row.commission_percent),
+    qualification: row.qualification ?? null,
+    subjects: row.subjects ?? [],
     courseIds: row.course_ids ?? [],
     courseNames: row.course_names,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+function cleanQualification(value: unknown): TutorQualification | null {
+  return isTutorQualification(value) ? value : null;
 }
 
 async function replaceTutorCourses(tutorId: number, courseIds: number[]): Promise<void> {
@@ -103,8 +112,10 @@ export async function listActiveTutorsForCourse(courseId: number): Promise<Tutor
 
 export async function createTutor(input: TutorInput): Promise<Tutor> {
   const commissionPercent = parseCommissionPercent(input.commissionPercent ?? 0);
+  const qualification = cleanQualification(input.qualification);
+  const subjects = cleanTutorSubjects(qualification, input.subjects);
   const rows = await sql`
-    INSERT INTO tutors (name, email, role, bio, photo_url, initials, is_active, commission_percent)
+    INSERT INTO tutors (name, email, role, bio, photo_url, initials, is_active, commission_percent, qualification, subjects)
     VALUES (
       ${input.name.trim()},
       ${input.email?.trim() || null},
@@ -113,7 +124,9 @@ export async function createTutor(input: TutorInput): Promise<Tutor> {
       ${input.photoUrl?.trim() || null},
       ${input.initials?.trim() || null},
       ${input.isActive !== false},
-      ${commissionPercent}
+      ${commissionPercent},
+      ${qualification},
+      ${subjects}
     )
     RETURNING *
   `;
@@ -131,6 +144,13 @@ export async function updateTutor(id: number, input: Partial<TutorInput>): Promi
   const commissionPercent = input.commissionPercent !== undefined
     ? parseCommissionPercent(input.commissionPercent)
     : existing.commissionPercent;
+  const qualification = input.qualification !== undefined
+    ? cleanQualification(input.qualification)
+    : cleanQualification(existing.qualification);
+  const subjects = cleanTutorSubjects(
+    qualification,
+    input.subjects !== undefined ? input.subjects : existing.subjects,
+  );
 
   const rows = await sql`
     UPDATE tutors
@@ -142,6 +162,8 @@ export async function updateTutor(id: number, input: Partial<TutorInput>): Promi
         initials = ${input.initials !== undefined ? (input.initials?.trim() || null) : existing.initials},
         is_active = ${input.isActive !== undefined ? Boolean(input.isActive) : existing.isActive},
         commission_percent = ${commissionPercent},
+        qualification = ${qualification},
+        subjects = ${subjects},
         updated_at = NOW()
     WHERE id = ${id}
     RETURNING id
