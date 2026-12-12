@@ -23,6 +23,8 @@ interface UpsertRow {
   stripe_customer_id: string | null;
   newsletter_subscribed: boolean;
   newsletter_subscribed_at: Date | null;
+  webinar_alerts_subscribed?: boolean | null;
+  webinar_alerts_subscribed_at?: Date | null;
   mailerlite_subscriber_id: string | null;
   source: CustomerSource | null;
   last_zenler_synced_at: Date | null;
@@ -276,6 +278,8 @@ async function upsertZenlerCustomer(input: {
       stripeCustomerId: row.stripe_customer_id,
       newsletterSubscribed: Boolean(row.newsletter_subscribed),
       newsletterSubscribedAt: row.newsletter_subscribed_at,
+      webinarAlertsSubscribed: Boolean(row.webinar_alerts_subscribed),
+      webinarAlertsSubscribedAt: row.webinar_alerts_subscribed_at ?? null,
       mailerliteSubscriberId: row.mailerlite_subscriber_id,
       source: row.source,
       lastZenlerSyncedAt: row.last_zenler_synced_at,

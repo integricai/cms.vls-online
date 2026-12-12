@@ -4,6 +4,7 @@ import {
   mailerliteConfigured,
   unsubscribeMailerLiteSubscriber,
   upsertMailerLiteSubscriber,
+  webinarAlertGroupIds,
 } from './mailerliteSubscribers';
 
 export type NewsletterSubscribeResult = {
@@ -85,6 +86,65 @@ export async function subscribeToNewsletter(input: {
       WHERE id = ${existing.id}
     `;
   }
+
+  return {
+    email,
+    subscribed: true,
+    customerId: existing.id,
+    mailerliteSubscriberId,
+    alreadySubscribed,
+  };
+}
+
+/**
+ * Webinar alert sign-up from the webinars hub. It sets its own flag and MailerLite group and
+ * leaves the newsletter flag alone, so the two lists can be told apart in the Vault and MailerLite.
+ */
+export async function subscribeToWebinarAlerts(input: {
+  email: string;
+  firstName?: string | null;
+  lastName?: string | null;
+}): Promise<NewsletterSubscribeResult> {
+  const email = input.email.trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error('A valid email address is required');
+  }
+
+  const existing = await upsertCustomer({
+    email,
+    firstName: input.firstName ?? null,
+    lastName: input.lastName ?? null,
+    source: 'webinar',
+  });
+
+  const alreadySubscribed = existing.webinarAlertsSubscribed;
+
+  let mailerliteSubscriberId = existing.mailerliteSubscriberId;
+  const groups = webinarAlertGroupIds();
+  if (mailerliteConfigured() && groups.length) {
+    const subscriber = await upsertMailerLiteSubscriber({
+      email,
+      firstName: input.firstName ?? existing.firstName,
+      lastName: input.lastName ?? existing.lastName,
+      resubscribe: true,
+      groups,
+    });
+    mailerliteSubscriberId = subscriber.id;
+  } else if (mailerliteConfigured()) {
+    console.warn('[webinar-alerts] MAILERLITE_WEBINAR_GROUP_ID is not set; saved in the Vault only');
+  }
+
+  await sql`
+    UPDATE customers
+    SET webinar_alerts_subscribed = TRUE,
+        webinar_alerts_subscribed_at = CASE
+          WHEN webinar_alerts_subscribed THEN COALESCE(webinar_alerts_subscribed_at, NOW())
+          ELSE NOW()
+        END,
+        mailerlite_subscriber_id = COALESCE(${mailerliteSubscriberId ?? null}, mailerlite_subscriber_id),
+        updated_at = NOW()
+    WHERE id = ${existing.id}
+  `;
 
   return {
     email,

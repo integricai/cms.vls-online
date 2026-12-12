@@ -14,10 +14,19 @@ export function mailerliteConfigured(): boolean {
   return Boolean(apiKey());
 }
 
-function newsletterGroupIds(): string[] {
-  const raw = process.env.MAILERLITE_NEWSLETTER_GROUP_ID?.trim() ?? '';
+function groupIdsFromEnv(name: string): string[] {
+  const raw = process.env[name]?.trim() ?? '';
   if (!raw) return [];
   return raw.split(',').map((part) => part.trim()).filter(Boolean);
+}
+
+function newsletterGroupIds(): string[] {
+  return groupIdsFromEnv('MAILERLITE_NEWSLETTER_GROUP_ID');
+}
+
+/** Webinar alert sign-ups go to their own group(s), never the newsletter group. */
+export function webinarAlertGroupIds(): string[] {
+  return groupIdsFromEnv('MAILERLITE_WEBINAR_GROUP_ID');
 }
 
 async function mailerliteFetch<T>(path: string, options?: RequestInit): Promise<T> {
@@ -64,9 +73,11 @@ export async function upsertMailerLiteSubscriber(input: {
   firstName?: string | null;
   lastName?: string | null;
   resubscribe?: boolean;
+  /** Groups to add the subscriber to. Defaults to the newsletter group(s). */
+  groups?: string[];
 }): Promise<MailerLiteSubscriber> {
   const email = input.email.trim().toLowerCase();
-  const groups = newsletterGroupIds();
+  const groups = input.groups ?? newsletterGroupIds();
   const fields: Record<string, string> = {};
   if (input.firstName?.trim()) fields.name = input.firstName.trim();
   if (input.lastName?.trim()) fields.last_name = input.lastName.trim();

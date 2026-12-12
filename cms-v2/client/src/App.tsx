@@ -36,6 +36,7 @@ import Sales from './screens/Sales';
 import Tracking from './screens/Tracking';
 import Payments from './screens/Payments';
 import Students from './screens/Students';
+import Webinars from './screens/Webinars';
 import GoogleConversions from './screens/GoogleConversions';
 import HealthCheck from './screens/HealthCheck';
 import ContentMigrationPage from './screens/ContentMigration/Page';
@@ -212,6 +213,7 @@ export default function App() {
           <Route path="/sales"            element={<RequireAdmin><Sales /></RequireAdmin>} />
           <Route path="/tracking"         element={<RequireOps><Tracking /></RequireOps>} />
           <Route path="/students"         element={<RequireAdmin><Students /></RequireAdmin>} />
+          <Route path="/webinars"         element={<RequireContent><Webinars /></RequireContent>} />
           <Route path="/google-conversions" element={<RequireOps><GoogleConversions /></RequireOps>} />
           <Route path="/health-check" element={<RequireOps><HealthCheck /></RequireOps>} />
           <Route path="/billing/custom-offer" element={<Navigate to="/payments?tab=custom-offer" replace />} />

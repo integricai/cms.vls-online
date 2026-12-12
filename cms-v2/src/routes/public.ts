@@ -333,11 +333,14 @@ router.post('/school-dashboard', schoolDashboardRateLimit, async (req: Request, 
 router.post('/newsletter/subscribe', async (req: Request, res: Response) => {
   try {
     allowPublicCors(res);
-    const { subscribeToNewsletter } = await import('../services/newsletterService');
+    const { subscribeToNewsletter, subscribeToWebinarAlerts } = await import('../services/newsletterService');
     const email = String(req.body?.email ?? '').trim();
     const firstName = String(req.body?.firstName ?? '').trim() || null;
     const lastName = String(req.body?.lastName ?? '').trim() || null;
-    const result = await subscribeToNewsletter({ email, firstName, lastName });
+    // list "webinars" is the webinars hub form; anything else is the general newsletter.
+    const list = String(req.body?.list ?? '').trim().toLowerCase();
+    const subscribe = list === 'webinars' ? subscribeToWebinarAlerts : subscribeToNewsletter;
+    const result = await subscribe({ email, firstName, lastName });
     return res.json({
       ok: true,
       data: {
@@ -350,6 +353,64 @@ router.post('/newsletter/subscribe', async (req: Request, res: Response) => {
     const message = err instanceof Error ? err.message : 'Unable to subscribe';
     allowPublicCors(res);
     return res.status(400).json({ ok: false, error: message });
+  }
+});
+
+// ── Webinars (read by vls-online.com) ───────────────────────────────────────
+
+const webinarRegisterRateLimit = rateLimit({
+  name: 'webinar-register',
+  limit: 6,
+  windowMs: 15 * 60 * 1000,
+  // The website calls this from its server, so every visitor shares one IP. Limit per email instead.
+  keyFrom: (req) => {
+    const email = String(req.body?.email ?? '').trim().toLowerCase();
+    return email ? `email:${email}` : null;
+  },
+});
+
+router.get('/webinars', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    allowPublicCors(res);
+    setPublicJsonCache(res);
+    const { listPublicWebinars } = await import('../models/webinar');
+    return res.json({ ok: true, data: await listPublicWebinars() });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/webinars/:slug', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    allowPublicCors(res);
+    const { getPublicWebinarRow, toPublicWebinar, WEBINAR_SLUG_PATTERN } = await import('../models/webinar');
+    const slug = String(req.params.slug ?? '').toLowerCase();
+    const row = WEBINAR_SLUG_PATTERN.test(slug) ? await getPublicWebinarRow(slug) : null;
+    if (!row) return res.status(404).json({ ok: false, error: 'Webinar not found' });
+    setPublicJsonCache(res);
+    return res.json({ ok: true, data: toPublicWebinar(row) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/webinars/:slug/register', webinarRegisterRateLimit, async (req: Request, res: Response) => {
+  allowPublicCors(res);
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const { getWebinarBySlug, WEBINAR_SLUG_PATTERN } = await import('../models/webinar');
+    const { parseRegistrationRequest, registerForWebinar } = await import('../services/webinarService');
+    const slug = String(req.params.slug ?? '').toLowerCase();
+    const webinar = WEBINAR_SLUG_PATTERN.test(slug) ? await getWebinarBySlug(slug) : null;
+    if (!webinar || webinar.status === 'draft') return res.status(404).json({ ok: false, error: 'Webinar not found' });
+    const input = parseRegistrationRequest(req.body);
+    const result = await registerForWebinar(webinar, input, { source: 'website' });
+    return res.json({ ok: true, data: { alreadyRegistered: result.alreadyRegistered } });
+  } catch (err) {
+    const status = typeof (err as { status?: unknown })?.status === 'number' ? (err as { status: number }).status : 500;
+    if (status === 500) console.error('[public/webinars/register]', err);
+    const message = status === 500 ? "We couldn't save your seat right now. Please try again." : (err as Error).message;
+    return res.status(status).json({ ok: false, error: message });
   }
 });
 

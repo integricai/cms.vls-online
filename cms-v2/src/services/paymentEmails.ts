@@ -121,7 +121,7 @@ function ctaButton(url: string, label: string): string {
   </table>`;
 }
 
-function renderBrandedEmail(input: {
+export function renderBrandedEmail(input: {
   title: string;
   preheader?: string;
   bodyHtml: string;
