@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import type { Course, Tutor } from '../../../../shared/types';
 import {
@@ -65,6 +65,8 @@ export default function TutorsTab() {
   const [message, setMessage] = useState('');
   const [draft, setDraft] = useState<TutorDraft>(emptyDraft());
   const [editingId, setEditingId] = useState<number | null>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
 
   const activeCourses = useMemo(
     () => courses.filter(course => course.isActive).sort((a, b) => a.name.localeCompare(b.name)),
@@ -116,6 +118,23 @@ export default function TutorsTab() {
         ? prev.subjects.filter(c => c !== code)
         : [...prev.subjects, code],
     }));
+  }
+
+  function startEdit(tutor: Tutor) {
+    setEditingId(tutor.id);
+    setDraft(tutorToDraft(tutor));
+    setError('');
+    setMessage('');
+    // The form sits above the table, so bring it into view.
+    requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      nameInputRef.current?.focus({ preventScroll: true });
+    });
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setDraft(emptyDraft());
   }
 
   async function saveTutor() {
@@ -182,12 +201,15 @@ export default function TutorsTab() {
       {error && <div className="mb-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
       {message && <div className="mb-4 rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{message}</div>}
 
-      <div className="mb-6 rounded-lg border border-slate-200 bg-white p-4">
-        <p className="section-label">{editingId ? 'Edit tutor' : 'Add tutor'}</p>
+      <div
+        ref={formRef}
+        className={`mb-6 scroll-mt-4 rounded-lg border bg-white p-4 ${editingId ? 'border-[#204280] ring-2 ring-[#204280]/15' : 'border-slate-200'}`}
+      >
+        <p className="section-label">{editingId ? `Edit tutor: ${tutors.find(t => t.id === editingId)?.name ?? ''}` : 'Add tutor'}</p>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label className="text-xs text-slate-600">
             Name
-            <input className="input mt-1" value={draft.name} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} />
+            <input ref={nameInputRef} className="input mt-1" value={draft.name} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} />
           </label>
           <label className="text-xs text-slate-600">
             Email
@@ -310,7 +332,7 @@ export default function TutorsTab() {
             {saving ? 'Saving…' : editingId ? 'Save changes' : 'Add tutor'}
           </button>
           {editingId && (
-            <button className="btn-ghost text-xs" onClick={() => { setEditingId(null); setDraft(emptyDraft()); }}>
+            <button className="btn-ghost text-xs" onClick={cancelEdit}>
               Cancel edit
             </button>
           )}
@@ -340,7 +362,7 @@ export default function TutorsTab() {
               <tr><td colSpan={9} className="px-3 py-8 text-center text-slate-500">No tutors yet.</td></tr>
             )}
             {!loading && tutors.map(tutor => (
-              <tr key={tutor.id} className="border-t border-slate-100">
+              <tr key={tutor.id} className={`border-t border-slate-100 ${editingId === tutor.id ? 'bg-blue-50' : ''}`}>
                 <td className="px-3 py-2">
                   <div className="font-medium text-slate-800">{tutor.name}</div>
                   {tutor.initials && <div className="text-[11px] text-slate-400">{tutor.initials}</div>}
@@ -358,8 +380,8 @@ export default function TutorsTab() {
                 <td className="px-3 py-2">{tutor.isActive ? 'Yes' : 'No'}</td>
                 <td className="px-3 py-2">
                   <div className="flex flex-wrap gap-1">
-                    <button className="btn-ghost text-[11px]" onClick={() => { setEditingId(tutor.id); setDraft(tutorToDraft(tutor)); }}>
-                      Edit
+                    <button className="btn-ghost text-[11px]" onClick={() => startEdit(tutor)}>
+                      {editingId === tutor.id ? 'Editing…' : 'Edit'}
                     </button>
                     {tutor.isActive && (
                       <button className="btn-ghost text-[11px]" onClick={() => void deactivateTutor(tutor.id)}>
