@@ -943,6 +943,8 @@ export interface Tutor {
   initials: string | null;
   isActive: boolean;
   commissionPercent: number;
+  qualification: string | null;
+  subjects: string[];
   courseIds: number[];
   courseNames?: string[];
   createdAt: Date | string;
@@ -959,6 +961,8 @@ export type TutorInput = {
   initials?: string | null;
   isActive?: boolean;
   commissionPercent?: number;
+  qualification?: string | null;
+  subjects?: string[];
   courseIds?: number[];
 };
 

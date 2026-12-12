@@ -40,6 +40,8 @@ function parseBody(body: Record<string, unknown>): TutorInput {
     initials: body.initials == null || body.initials === '' ? null : String(body.initials).trim(),
     isActive: body.isActive !== false && body.isActive !== 'false',
     commissionPercent: parseCommissionPercent(body.commissionPercent),
+    qualification: body.qualification == null || body.qualification === '' ? null : String(body.qualification).trim(),
+    subjects: Array.isArray(body.subjects) ? body.subjects.map(v => String(v)) : [],
     courseIds: parseCourseIds(body.courseIds),
   };
 }

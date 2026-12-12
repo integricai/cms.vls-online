@@ -290,7 +290,7 @@ export default function WebinarEditTab({ id, open }: { id: number | null; open: 
                   </select>
                   <span className="mt-1 block text-xs text-slate-500">
                     Name, bio and photo come from the tutor's profile in{' '}
-                    <Link to="/configurations" className="font-medium text-[#204280] underline">Configurations → Tutors</Link>.
+                    <Link to="/tutors" className="font-medium text-[#204280] underline">Tutors</Link>.
                   </span>
                 </label>
               </div>
@@ -303,7 +303,7 @@ export default function WebinarEditTab({ id, open }: { id: number | null; open: 
                   placeholder={selectedHost?.name ?? 'Syed Ali'}
                 />
                 {selectedHost && !selectedHost.hasBio ? (
-                  <span className="mt-1 block text-xs text-amber-700">This tutor has no bio yet. Add one in <Link to="/configurations" className="font-semibold underline">Configurations → Tutors</Link> so the page can show it.</span>
+                  <span className="mt-1 block text-xs text-amber-700">This tutor has no bio yet. Add one in <Link to="/tutors" className="font-semibold underline">Tutors</Link> so the page can show it.</span>
                 ) : null}
               </label>
               <label className="block">

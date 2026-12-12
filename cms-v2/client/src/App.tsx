@@ -31,7 +31,7 @@ import StepCards from './screens/StepCards';
 import LegalPage from './screens/LegalPage';
 import Team from './screens/Team';
 import SettingsPage from './screens/Settings/Page';
-import Configurations from './screens/Configurations';
+import TutorsPage from './screens/Configurations';
 import Sales from './screens/Sales';
 import Tracking from './screens/Tracking';
 import Payments from './screens/Payments';
@@ -207,7 +207,8 @@ export default function App() {
           <Route path="/settings/menu"     element={<Navigate to="/settings?tab=logs" replace />} />
           <Route path="/content-management" element={<LegacyContentRedirect />} />
           <Route path="/content-migration" element={<ContentMigrationPage />} />
-          <Route path="/configurations"   element={<RequireAdmin><Configurations /></RequireAdmin>} />
+          <Route path="/tutors"           element={<RequireAdmin><TutorsPage /></RequireAdmin>} />
+          <Route path="/configurations"   element={<Navigate to="/tutors" replace />} />
           <Route path="/sales/payments"   element={<Navigate to="/payments" replace />} />
           <Route path="/payments"         element={<RequirePayments><Payments /></RequirePayments>} />
           <Route path="/sales"            element={<RequireAdmin><Sales /></RequireAdmin>} />
@@ -219,7 +220,7 @@ export default function App() {
           <Route path="/billing/custom-offer" element={<Navigate to="/payments?tab=custom-offer" replace />} />
           <Route path="/billing/offers"       element={<Navigate to="/sales?tab=sales" replace />} />
           <Route path="/settings/courses" element={<Navigate to="/courses" replace />} />
-          <Route path="/settings/tutors"  element={<Navigate to="/configurations" replace />} />
+          <Route path="/settings/tutors"  element={<Navigate to="/tutors" replace />} />
           <Route path="/settings/sales"   element={<Navigate to="/sales" replace />} />
         </Route>
       </Routes>
