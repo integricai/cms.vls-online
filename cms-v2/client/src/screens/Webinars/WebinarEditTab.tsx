@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../../api/client';
 import type { WebinarAdmin, WebinarInput, WebinarRegistrationCloses } from '../../../../shared/types';
 import type { OpenTab } from './index';
@@ -287,6 +288,10 @@ export default function WebinarEditTab({ id, open }: { id: number | null; open: 
                       </option>
                     ))}
                   </select>
+                  <span className="mt-1 block text-xs text-slate-500">
+                    Name, bio and photo come from the tutor's profile in{' '}
+                    <Link to="/configurations" className="font-medium text-[#204280] underline">Configurations → Tutors</Link>.
+                  </span>
                 </label>
               </div>
               <label className="block">
@@ -298,7 +303,7 @@ export default function WebinarEditTab({ id, open }: { id: number | null; open: 
                   placeholder={selectedHost?.name ?? 'Syed Ali'}
                 />
                 {selectedHost && !selectedHost.hasBio ? (
-                  <span className="mt-1 block text-xs text-amber-700">This tutor has no bio yet. Add one under Tutors so the page can show it.</span>
+                  <span className="mt-1 block text-xs text-amber-700">This tutor has no bio yet. Add one in <Link to="/configurations" className="font-semibold underline">Configurations → Tutors</Link> so the page can show it.</span>
                 ) : null}
               </label>
               <label className="block">

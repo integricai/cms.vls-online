@@ -13,6 +13,7 @@ const MAIN_LINKS: VaultLink[] = [
   { to: '/content-migration', label: 'Content Migration', access: 'all' },
   { to: '/books', label: 'BPP Books', access: 'payments' },
   { to: '/courses', label: 'Courses', access: 'admin' },
+  { to: '/configurations', label: 'Configurations', access: 'admin' },
   { to: '/webinars', label: 'Webinars', access: 'payments' },
   { to: '/payments', label: 'Payments', access: 'payments' },
   { to: '/sales', label: 'Sales', access: 'admin' },
