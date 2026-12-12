@@ -1,7 +1,9 @@
 import assert from 'assert';
 import {
   comboDiscountedAmount,
+  comboQuoteItems,
   ComboBundlePriceError,
+  paperListAmounts,
   quoteComboCharge,
   resolveComboDiscountPercent,
   workbookBundleDiscountPercent,
@@ -215,6 +217,9 @@ run('an ACCA course combo discounts the Evendeals total by how many courses are 
   assert.strictEqual(two.discountPercent, 10);
   assert.strictEqual(two.presentmentAmount, 144);
   assert.strictEqual(two.presentmentCurrency, 'GBP');
+  assert.strictEqual(two.paperLines.length, 2);
+  const lineTotal = two.paperLines.reduce((sum, line) => sum + line.listAmount, 0);
+  assert.ok(Math.abs(lineTotal - two.listAmountUsd) < 0.001);
 
   const three = quoteComboCharge([[paper], [paper], [paper]], null, 35, 1, { evendealsBase: true });
   assert.strictEqual(three.chargeAmountUsd, 255);
@@ -234,5 +239,22 @@ run('a notes pack charges each paper offer and keeps the catalogue as the list',
   assert.strictEqual(quote.listAmountUsd, 24);
   assert.strictEqual(quote.chargeAmountUsd, 19.2);
   assert.strictEqual(quote.discountPercent, 20);
+  assert.deepStrictEqual(quote.paperLines.map((line) => line.listAmount), [12, 12]);
+});
+
+run('paper list amounts add up to the quoted list total', () => {
+  assert.deepStrictEqual(paperListAmounts([10.004, 10.004, 10.004], 30.01), [10, 10, 10.01]);
+  const items = comboQuoteItems(
+    [
+      { zenlerCourseId: '12918', title: 'ACCA BT' },
+      { zenlerCourseId: '12919', title: 'ACCA MA' },
+    ],
+    [
+      { planName: 'March 2027 session', listAmount: 100 },
+      { planName: 'March 2027 session', listAmount: 100 },
+    ],
+  );
+  assert.strictEqual(items.reduce((sum, item) => sum + item.listAmount, 0), 200);
+  assert.deepStrictEqual(items.map((item) => item.zenlerCourseId), ['12918', '12919']);
 });
 console.log('comboBundlePrice tests passed');

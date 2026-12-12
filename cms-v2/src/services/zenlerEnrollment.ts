@@ -68,6 +68,7 @@ function enrollmentStatusFromExisting(isNewUser: boolean): 'enrolled' | 'enrolle
 /**
  * Notes papers have no exam sitting, so each one is enrolled on its own Zenler plan.
  * A sitting combo keeps the single plan already chosen for the order.
+ * An upsell is a different course: it must never be enrolled on the purchased course's plan.
  */
 export function zenlerPlanIdForAccessCourse(input: {
   zenlerCourseId: string;
@@ -75,7 +76,11 @@ export function zenlerPlanIdForAccessCourse(input: {
   hasExamSession: boolean;
   bundlePlanId: number | undefined;
   ownPlanId: number | undefined;
+  upsell?: boolean;
 }): number | undefined {
+  if (input.upsell) {
+    return input.ownPlanId != null && input.ownPlanId > 0 ? input.ownPlanId : undefined;
+  }
   const courseId = input.zenlerCourseId.trim();
   const primary = input.primaryZenlerCourseId.trim();
   if (

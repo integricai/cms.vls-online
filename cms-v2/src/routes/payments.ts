@@ -56,12 +56,13 @@ import { freeEnrolHandler } from './freeEnrol';
 import {
   MultiCourseAccessError,
   assertBundleCheckoutHasSelection,
+  courseIsOpenForCheckout,
   parseAccessZenlerCourseIds,
   parseComboStorySlug,
   validateMultiCourseAccessSelection,
 } from '../services/multiCourseAccess';
 import { resolveConfiguredComboZenlerCourseIds } from '../services/multiCourseStoryblokAllowlist';
-import { ComboBundlePriceError, priceComboAccessSelection } from '../services/comboBundlePrice';
+import { ComboBundlePriceError, priceComboAccessSelection, type ComboQuoteItem } from '../services/comboBundlePrice';
 import {
   holdRetakeCodeForOrder,
   previewRetakeDiscount,
@@ -515,7 +516,12 @@ router.post('/checkout-quote', schoolAccountRateLimit, async (req: Request, res:
       listAmount: priced.listAmount,
       chargeAmount,
       currency: priced.chargeCurrency,
+      discountPercent: retakeApplied
+        ? computeDiscountPercent(priced.listAmount, chargeAmount)
+        : priced.discountPercent,
       retakeApplied,
+      // The payment page lists each paper only when these rows add up to listAmount.
+      items: priced.items,
     });
   } catch (err) {
     if (err instanceof RetakeCodeError || err instanceof MultiCourseAccessError || err instanceof ComboBundlePriceError) {
@@ -688,6 +694,8 @@ type CheckoutPricing = {
   optionType: string;
   accessZenlerCourseIds: string[] | null;
   comboStorySlug: string | null;
+  /** Chosen combo papers. Empty for a single course. */
+  items: ComboQuoteItem[];
   quotedCountryCode: string | null;
   clientIp: string | null;
   /** Local amount already shown on the course page. Null when checkout stays in one currency. */
@@ -732,8 +740,19 @@ async function priceCheckoutSelection(
   }
   if (!courseId) return { ok: false, status: 400, error: 'courseId or coursePriceId is required' };
 
+  const requestBody = req.body && typeof req.body === 'object'
+    ? req.body as Record<string, unknown>
+    : {};
+  const requestedAccessIds = parseAccessZenlerCourseIds(requestBody);
+  const comboStorySlug = parseComboStorySlug(requestBody);
+  const comboCheckout = requestedAccessIds.length > 0 || comboStorySlug.length > 0;
+
   const course = await getCmsCourseById(courseId);
-  if (!course || !course.isActive) return { ok: false, status: 404, error: 'Course not found or inactive' };
+  // GET /api/publish-course-pricing still returns an inactive combo shell when its
+  // price is active. Course 77 (Zenler 165390) is that shell. A single course stays gated.
+  if (!course || !courseIsOpenForCheckout(course, comboCheckout)) {
+    return { ok: false, status: 404, error: 'Course not found or inactive' };
+  }
 
   const geo = detectCountryFromRequest(req);
   const clientIp = detectClientIpFromRequest(req);
@@ -800,7 +819,8 @@ async function priceCheckoutSelection(
     throw err;
   }
 
-  if (!usedPageQuote && resolved.lookupFailed) {
+  // The shell price is only a checkout handle. The papers are priced below.
+  if (!comboCheckout && !usedPageQuote && resolved.lookupFailed) {
     return { ok: false, status: 503, error: PRICING_UNAVAILABLE };
   }
   if (!usedPageQuote) {
@@ -810,7 +830,7 @@ async function priceCheckoutSelection(
     );
   }
 
-  if (!resolved.price.durationDays || resolved.price.durationDays <= 0) {
+  if (!comboCheckout && (!resolved.price.durationDays || resolved.price.durationDays <= 0)) {
     return { ok: false, status: 400, error: 'Selected price plan has no duration_days configured' };
   }
 
@@ -820,10 +840,9 @@ async function priceCheckoutSelection(
   let chargeCurrency = 'USD';
   let discountPercent = computeDiscountPercent(listAmount, chargeAmount);
   let optionType = resolved.price.name;
-  const requestedAccessIds = parseAccessZenlerCourseIds(req.body ?? {});
-  const comboStorySlug = parseComboStorySlug(req.body ?? {});
   const configuredComboZenlerCourseIds = await resolveConfiguredComboZenlerCourseIds();
   let accessZenlerCourseIds: string[] | null = null;
+  let items: ComboQuoteItem[] = [];
   assertBundleCheckoutHasSelection({
     comboStorySlug,
     accessZenlerCourseIds: requestedAccessIds,
@@ -849,6 +868,7 @@ async function priceCheckoutSelection(
     listAmount = comboQuote.listAmountUsd;
     chargeCurrency = 'USD';
     discountPercent = comboQuote.discountPercent;
+    items = comboQuote.items;
     if (comboQuote.sessionTitle) optionType = comboQuote.sessionTitle;
     localPresentment = comboQuote.presentmentAmount != null && comboQuote.presentmentCurrency
       ? { amount: comboQuote.presentmentAmount, currency: comboQuote.presentmentCurrency }
@@ -866,6 +886,7 @@ async function priceCheckoutSelection(
     optionType,
     accessZenlerCourseIds,
     comboStorySlug,
+    items,
     quotedCountryCode,
     clientIp,
     localPresentment,

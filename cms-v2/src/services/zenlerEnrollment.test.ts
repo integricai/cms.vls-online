@@ -59,6 +59,28 @@ run('keeps the order plan for a sitting combo', () => {
   }), undefined);
 });
 
+run('enrols an upsell on its own plan', () => {
+  assert.strictEqual(zenlerPlanIdForAccessCourse({
+    zenlerCourseId: '555',
+    primaryZenlerCourseId: '100',
+    hasExamSession: false,
+    bundlePlanId: 77,
+    ownPlanId: 900,
+    upsell: true,
+  }), 900);
+});
+
+run('does not enrol an upsell on the purchased course plan', () => {
+  assert.strictEqual(zenlerPlanIdForAccessCourse({
+    zenlerCourseId: '555',
+    primaryZenlerCourseId: '100',
+    hasExamSession: false,
+    bundlePlanId: 77,
+    ownPlanId: undefined,
+    upsell: true,
+  }), undefined);
+});
+
 run('a failed notes paper does not hide the courses that enrolled', () => {
   assert.strictEqual(zenlerEnrollmentStatusForCourses(['enrolled_new', 'failed', 'enrolled']), 'failed');
   assert.strictEqual(zenlerEnrollmentStatusForCourses(['enrolled_new', 'enrolled']), 'enrolled');

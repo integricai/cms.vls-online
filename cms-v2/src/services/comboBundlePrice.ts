@@ -56,6 +56,20 @@ export type ComboPlanAmount = {
   coursePriceId?: number | null;
 };
 
+export type ComboQuotePaperLine = {
+  planName: string;
+  /** This paper's share of listAmount. The lines add up to listAmount. */
+  listAmount: number;
+};
+
+/** One chosen paper on the payment page. listAmount values add up to the quote list total. */
+export type ComboQuoteItem = {
+  zenlerCourseId: string;
+  title: string;
+  planName: string;
+  listAmount: number;
+};
+
 export type ComboChargeQuote = {
   listAmountUsd: number;
   chargeAmountUsd: number;
@@ -69,10 +83,25 @@ export type ComboChargeQuote = {
   presentmentCurrency: string | null;
   discountPercent: number;
   sessionTitle: string | null;
+  /** One row per selected paper, in the same order as the request. */
+  paperLines: ComboQuotePaperLine[];
 };
 
 export function roundComboMoney(amount: number): number {
   return Math.round(amount * 100) / 100;
+}
+
+/**
+ * Round each paper's list price, then put any leftover cent on the last paper.
+ * The payment page only shows the papers when these amounts add up to the list total.
+ */
+export function paperListAmounts(rawAmounts: number[], total: number): number[] {
+  if (rawAmounts.length === 0) return [];
+  const rounded = rawAmounts.map((amount) => roundComboMoney(amount));
+  const drift = roundComboMoney(total - rounded.reduce((sum, amount) => sum + amount, 0));
+  const last = rounded.length - 1;
+  rounded[last] = roundComboMoney((rounded[last] ?? 0) + drift);
+  return rounded;
 }
 
 export function comboDiscountedAmount(
@@ -255,6 +284,8 @@ export function quoteComboCharge(
     : null;
 
   const chosen: ComboPlanAmount[] = [];
+  const lineRaw: number[] = [];
+  const lineNames: string[] = [];
   let list = 0;
   let selling = 0;
   const workbookBundle = options?.workbookBundle === true;
@@ -274,6 +305,8 @@ export function quoteComboCharge(
       throw new ComboBundlePriceError('Pricing is unavailable for one of the selected courses.');
     }
     chosen.push(plan);
+    lineRaw.push(sellingBase ? sellingUsd(plan) : plan.amount);
+    lineNames.push(plan.sessionTitle.trim());
     list += plan.amount;
     if (chargeSellingPrice || sellingBase) selling += sellingUsd(plan);
   }
@@ -301,6 +334,7 @@ export function quoteComboCharge(
     : chargeSellingPrice
       ? localSellingCharge(chosen)
       : localComboCharge(chosen, discountPercent);
+  const allocated = paperListAmounts(lineRaw, listAmountUsd);
   return {
     listAmountUsd,
     chargeAmountUsd,
@@ -311,7 +345,24 @@ export function quoteComboCharge(
     presentmentCurrency: local?.currency ?? null,
     discountPercent: appliedDiscount,
     sessionTitle,
+    paperLines: allocated.map((listAmount, index) => ({
+      planName: lineNames[index] ?? '',
+      listAmount,
+    })),
   };
+}
+
+/** Payment-page rows. Titles come from the vault course; amounts come from the quote lines. */
+export function comboQuoteItems(
+  papers: Array<{ zenlerCourseId: string; title: string }>,
+  lines: ComboQuotePaperLine[],
+): ComboQuoteItem[] {
+  return papers.map((paper, index) => ({
+    zenlerCourseId: paper.zenlerCourseId,
+    title: paper.title.trim() || `Course ${index + 1}`,
+    planName: lines[index]?.planName ?? '',
+    listAmount: lines[index]?.listAmount ?? 0,
+  }));
 }
 
 /** Stripe zero-decimal currencies. Payment confirmation treats minor units as cents. */
@@ -381,6 +432,10 @@ function localComboCharge(
   return { amount, list, currency };
 }
 
+export type PricedComboAccess = ComboChargeQuote & {
+  items: ComboQuoteItem[];
+};
+
 export async function priceComboAccessSelection(input: {
   zenlerCourseIds: string[];
   session: { month: number; year: number } | null;
@@ -390,7 +445,7 @@ export async function priceComboAccessSelection(input: {
   countryCode: string | null;
   ipAddress: string | null;
   ignoreVpnBlock: boolean;
-}): Promise<ComboChargeQuote> {
+}): Promise<PricedComboAccess> {
   const ids: string[] = [];
   for (const raw of input.zenlerCourseIds) {
     const id = String(raw ?? '').trim();
@@ -425,18 +480,22 @@ export async function priceComboAccessSelection(input: {
       ? pricing.plans.filter(plan => plan.coursePriceId === wanted)
       : pricing.plans;
     const source = plans.length > 0 ? plans : pricing.plans;
-    return source.map(plan => ({
-      amount: plan.amount,
-      effectiveAmount: plan.effectiveAmount,
-      displayAmount: plan.displayAmount,
-      displayCurrency: plan.displayCurrency,
-      fxApplied: plan.fxApplied,
-      sessionMonth: plan.sessionMonth,
-      sessionYear: plan.sessionYear,
-      sessionTitle: plan.sessionTitle,
-      isDefault: plan.isDefault,
-      coursePriceId: plan.coursePriceId,
-    }));
+    return {
+      zenlerCourseId,
+      title: course.courseName,
+      plans: source.map(plan => ({
+        amount: plan.amount,
+        effectiveAmount: plan.effectiveAmount,
+        displayAmount: plan.displayAmount,
+        displayCurrency: plan.displayCurrency,
+        fxApplied: plan.fxApplied,
+        sessionMonth: plan.sessionMonth,
+        sessionYear: plan.sessionYear,
+        sessionTitle: plan.sessionTitle,
+        isDefault: plan.isDefault,
+        coursePriceId: plan.coursePriceId,
+      })),
+    };
   }));
 
   let discountPercent = DEFAULT_COMBO_DISCOUNT_PERCENT;
@@ -469,9 +528,19 @@ export async function priceComboAccessSelection(input: {
     }
   }
 
-  return quoteComboCharge(courses, input.session, discountPercent, minCourses, {
-    chargeSellingPrice,
-    evendealsBase,
-    workbookBundle,
-  });
+  const quote = quoteComboCharge(
+    courses.map((course) => course.plans),
+    input.session,
+    discountPercent,
+    minCourses,
+    {
+      chargeSellingPrice,
+      evendealsBase,
+      workbookBundle,
+    },
+  );
+  return {
+    ...quote,
+    items: comboQuoteItems(courses, quote.paperLines),
+  };
 }

@@ -9,6 +9,8 @@ import {
 import {
   assertBundleCheckoutHasSelection,
   assertComboSelectionSize,
+  comboCheckoutMinimum,
+  courseIsOpenForCheckout,
   isComboPricingCourse,
   MultiCourseAccessError,
   parseAccessZenlerCourseIds,
@@ -106,6 +108,29 @@ run('combo selection allows 2 through every listed course', () => {
     () => assertComboSelectionSize(7, 6),
     (err: unknown) => err instanceof MultiCourseAccessError && /up to 6/i.test(err.message),
   );
+});
+
+run('an inactive combo shell can be quoted and an inactive single course cannot', () => {
+  const shell = { isActive: false };
+  assert.strictEqual(courseIsOpenForCheckout(shell, true), true);
+  assert.strictEqual(courseIsOpenForCheckout(shell, false), false);
+  assert.strictEqual(courseIsOpenForCheckout({ isActive: true }, false), true);
+  assert.strictEqual(courseIsOpenForCheckout(null, true), false);
+});
+
+run('the ACCA courses pack accepts one paper and other course combos still need two', () => {
+  assert.strictEqual(comboCheckoutMinimum({
+    singlePurchase: false,
+    comboStorySlug: 'courses/acca-courses-combo-pack',
+  }), 1);
+  assert.strictEqual(comboCheckoutMinimum({
+    singlePurchase: false,
+    comboStorySlug: 'courses/cima-courses-combo-pack',
+  }), 2);
+  assert.strictEqual(comboCheckoutMinimum({
+    singlePurchase: true,
+    comboStorySlug: 'courses/acca-notes-combo-pack',
+  }), 1);
 });
 
 run('notes packs accept a single paper', () => {

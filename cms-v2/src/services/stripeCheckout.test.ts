@@ -315,10 +315,10 @@ void (async () => {
   process.env.STRIPE_SECRET_KEY = "sk_test_stub";
   const realFetch = globalThis.fetch;
   let bookLine = new URLSearchParams();
-  globalThis.fetch = (async (_url, init) => {
-    bookLine = init.body;
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    bookLine = init.body as URLSearchParams;
     return new Response(JSON.stringify({ id: "cs_book", url: "https://checkout.stripe.com/book" }));
-  });
+  }) as typeof fetch;
   try {
     await createStripeCheckoutSession({
       orderId: 9,
@@ -335,8 +335,6 @@ void (async () => {
     });
   } finally {
     globalThis.fetch = realFetch;
-    if (previous.secret === undefined) delete process.env.STRIPE_SECRET_KEY;
-    else process.env.STRIPE_SECRET_KEY = previous.secret;
   }
   run("adds the BPP book as a second line and asks for a shipping address", () => {
     assert.strictEqual(bookLine.get("line_items[0][price_data][unit_amount]"), "49400");
@@ -370,6 +368,8 @@ void (async () => {
     });
   } finally {
     globalThis.fetch = realFetchForAddons;
+    if (previous.secret === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = previous.secret;
   }
   run("adds each ticked book and course as its own Stripe line", () => {
     assert.strictEqual(addonLine.get("line_items[1][price_data][product_data][name]"), "FA1 Course Book");
