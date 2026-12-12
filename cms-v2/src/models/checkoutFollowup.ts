@@ -179,7 +179,7 @@ export async function claimDueFollowups(limit: number): Promise<DueCheckoutFollo
   await ensurePaymentOrderWorkbookProduct();
   const rows = await sql`
     WITH due AS (
-      SELECT f.id, f.email, f.abandoned_at,
+      SELECT f.id, f.email, f.abandoned_at, f.course_id, f.last_order_id,
         CASE
           WHEN f.followup_1_sent_at IS NULL
             AND f.abandoned_at <= NOW() - INTERVAL '1 hour'
@@ -203,7 +203,7 @@ export async function claimDueFollowups(limit: number): Promise<DueCheckoutFollo
         )
     ),
     picked AS (
-      SELECT DISTINCT ON (email) id, step
+      SELECT DISTINCT ON (email) id, step, course_id, last_order_id
       FROM due
       WHERE step IS NOT NULL
       ORDER BY email, abandoned_at DESC
@@ -215,8 +215,9 @@ export async function claimDueFollowups(limit: number): Promise<DueCheckoutFollo
         followup_3_sent_at = CASE WHEN picked.step = 3 THEN NOW() ELSE f.followup_3_sent_at END,
         updated_at = NOW()
     FROM picked
-    JOIN courses c ON c.id = f.course_id
-    LEFT JOIN payment_orders po ON po.id = f.last_order_id
+    -- UPDATE's target alias cannot be referenced inside a FROM join's ON clause.
+    JOIN courses c ON c.id = picked.course_id
+    LEFT JOIN payment_orders po ON po.id = picked.last_order_id
     WHERE f.id = picked.id
       AND f.stopped_at IS NULL
     RETURNING f.id, picked.step, f.email, f.first_name, f.course_id,
