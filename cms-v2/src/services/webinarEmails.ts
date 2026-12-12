@@ -1,8 +1,8 @@
 import type { WebinarAdmin } from '../../shared/types';
 import { defaultCheckoutSiteUrl } from './checkoutSiteUrl';
 import { renderBrandedEmail, sendEmail } from './paymentEmails';
+import { webinarAudienceTimes, webinarWhen } from '../../shared/webinarTimes';
 
-const UK = 'Europe/London';
 const COLOURS = {
   navy: '#0f1e3c',
   blue: '#1E50C8',
@@ -44,16 +44,25 @@ function detailBox(rows: Array<[string, string]>): string {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px;border:1px solid ${COLOURS.border};background-color:${COLOURS.panel};border-radius:8px;">${body}</table>`;
 }
 
-/** "Thursday 14 January 2027, 7:00 pm UK time" */
-export function webinarWhenText(webinar: Pick<WebinarAdmin, 'startsAt'>): string {
-  const start = new Date(webinar.startsAt);
-  const day = new Intl.DateTimeFormat('en-GB', {
-    timeZone: UK, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
-  }).format(start);
-  const time = new Intl.DateTimeFormat('en-GB', {
-    timeZone: UK, hour: 'numeric', minute: '2-digit', hour12: true,
-  }).format(start).replace(/\s?([ap])\.?m\.?/i, ' $1m').toLowerCase();
-  return `${day}, ${time} UK time`;
+/**
+ * "Friday, 18 December 2026, 8:00 pm UAE time" in the registrant's own time
+ * zone (read from their browser when they signed up), or UK time if unknown.
+ */
+export function webinarWhenText(webinar: Pick<WebinarAdmin, 'startsAt'>, timeZone?: string | null): string {
+  return webinarWhen(webinar.startsAt, timeZone);
+}
+
+/** "UK 4:00 pm · UAE 8:00 pm · Pakistan 9:00 pm · India 9:30 pm" */
+export function webinarOtherTimesText(webinar: Pick<WebinarAdmin, 'startsAt'>, timeZone?: string | null): string {
+  return webinarAudienceTimes(webinar.startsAt, timeZone);
+}
+
+/** The When and Other times rows of the details box. */
+function whenRows(webinar: WebinarAdmin, timeZone?: string | null): Array<[string, string]> {
+  return [
+    ['When', webinarWhenText(webinar, timeZone)],
+    ['Other times', webinarOtherTimesText(webinar, timeZone)],
+  ];
 }
 
 export function webinarLinks(webinar: Pick<WebinarAdmin, 'slug'>) {
@@ -90,8 +99,8 @@ function joinBlock(webinar: WebinarAdmin): { html: string; text: string } {
 
 type Message = { subject: string; text: string; html: string };
 
-export function confirmationMessage(webinar: WebinarAdmin, firstName: string | null): Message {
-  const when = webinarWhenText(webinar);
+export function confirmationMessage(webinar: WebinarAdmin, firstName: string | null, timeZone?: string | null): Message {
+  const when = webinarWhenText(webinar, timeZone);
   const links = webinarLinks(webinar);
   const join = joinBlock(webinar);
   const subject = `You're registered: ${webinar.title}`;
@@ -103,7 +112,7 @@ export function confirmationMessage(webinar: WebinarAdmin, firstName: string | n
       p(`Your seat is saved for our free live webinar with ${esc(hostText(webinar))}.`),
       detailBox([
         ['Webinar', webinar.title],
-        ['When', when],
+        ...whenRows(webinar, timeZone),
         ['Length', `${webinar.durationMinutes} minutes`],
         ['Where', `Online (${webinar.platform})`],
       ]),
@@ -119,6 +128,7 @@ export function confirmationMessage(webinar: WebinarAdmin, firstName: string | n
     '',
     `Webinar: ${webinar.title}`,
     `When: ${when}`,
+    `Other times: ${webinarOtherTimesText(webinar, timeZone)}`,
     `Length: ${webinar.durationMinutes} minutes`,
     '',
     join.text,
@@ -129,8 +139,8 @@ export function confirmationMessage(webinar: WebinarAdmin, firstName: string | n
   return { subject, text, html };
 }
 
-export function reminderMessage(webinar: WebinarAdmin, firstName: string | null, kind: '24h' | '1h'): Message {
-  const when = webinarWhenText(webinar);
+export function reminderMessage(webinar: WebinarAdmin, firstName: string | null, kind: '24h' | '1h', timeZone?: string | null): Message {
+  const when = webinarWhenText(webinar, timeZone);
   const join = joinBlock(webinar);
   const lead = kind === '24h' ? 'Your free webinar is tomorrow.' : 'Your free webinar starts in one hour.';
   const subject = kind === '24h' ? `Tomorrow: ${webinar.title}` : `Starting in 1 hour: ${webinar.title}`;
@@ -142,13 +152,13 @@ export function reminderMessage(webinar: WebinarAdmin, firstName: string | null,
       p(esc(lead)),
       detailBox([
         ['Webinar', webinar.title],
-        ['When', when],
+        ...whenRows(webinar, timeZone),
         ['Host', hostText(webinar)],
       ]),
       join.html,
     ].join(''),
   });
-  const text = [greeting(firstName), '', lead, '', `Webinar: ${webinar.title}`, `When: ${when}`, '', join.text, '', 'VLS Online'].join('\n');
+  const text = [greeting(firstName), '', lead, '', `Webinar: ${webinar.title}`, `When: ${when}`, `Other times: ${webinarOtherTimesText(webinar, timeZone)}`, '', join.text, '', 'VLS Online'].join('\n');
   return { subject, text, html };
 }
 
@@ -187,7 +197,7 @@ export function recordingMessage(webinar: WebinarAdmin, firstName: string | null
 }
 
 /** A message the team writes in the Vault. Blank lines start new paragraphs. */
-export function customMessage(webinar: WebinarAdmin, firstName: string | null, subject: string, body: string): Message {
+export function customMessage(webinar: WebinarAdmin, firstName: string | null, subject: string, body: string, timeZone?: string | null): Message {
   const paragraphs = body.split(/\r?\n\s*\r?\n/).map(s => s.trim()).filter(Boolean);
   const html = renderBrandedEmail({
     title: subject,
@@ -195,10 +205,10 @@ export function customMessage(webinar: WebinarAdmin, firstName: string | null, s
     bodyHtml: [
       p(esc(greeting(firstName))),
       ...paragraphs.map(par => p(esc(par).replace(/\r?\n/g, '<br>'))),
-      detailBox([['Webinar', webinar.title], ['When', webinarWhenText(webinar)]]),
+      detailBox([['Webinar', webinar.title], ...whenRows(webinar, timeZone)]),
     ].join(''),
   });
-  const text = [greeting(firstName), '', ...paragraphs.flatMap(par => [par, '']), `Webinar: ${webinar.title}`, `When: ${webinarWhenText(webinar)}`, '', 'VLS Online'].join('\n');
+  const text = [greeting(firstName), '', ...paragraphs.flatMap(par => [par, '']), `Webinar: ${webinar.title}`, `When: ${webinarWhenText(webinar, timeZone)}`, `Other times: ${webinarOtherTimesText(webinar, timeZone)}`, '', 'VLS Online'].join('\n');
   return { subject, text, html };
 }
 

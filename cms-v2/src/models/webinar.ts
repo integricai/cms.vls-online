@@ -468,6 +468,7 @@ interface RegistrationRow {
   marketing_opt_in: boolean;
   source: string;
   is_student: boolean | null;
+  time_zone?: string | null;
   created_at: Date | string;
   total_count?: number | string;
 }
@@ -484,6 +485,7 @@ function rowToRegistration(row: RegistrationRow): WebinarRegistrationRow {
     marketingOptIn: row.marketing_opt_in,
     source: row.source === 'vault' ? 'vault' : 'website',
     isStudent: Boolean(row.is_student),
+    timeZone: row.time_zone ?? null,
     createdAt: iso(row.created_at) ?? '',
   };
 }
@@ -571,13 +573,15 @@ export async function addRegistration(input: {
   stage: string | null;
   marketingOptIn: boolean;
   source: 'website' | 'vault';
+  /** The registrant's browser time zone; null when unknown (e.g. added in the Vault). */
+  timeZone?: string | null;
 }): Promise<{ registration: WebinarRegistrationRow; alreadyRegistered: boolean }> {
   const inserted = await sql`
     INSERT INTO webinar_registrations (
-      webinar_id, customer_id, email, first_name, last_name, stage, marketing_opt_in, source
+      webinar_id, customer_id, email, first_name, last_name, stage, marketing_opt_in, source, time_zone
     ) VALUES (
       ${input.webinarId}, ${input.customerId}, ${input.email}, ${input.firstName}, ${input.lastName},
-      ${input.stage}, ${input.marketingOptIn}, ${input.source}
+      ${input.stage}, ${input.marketingOptIn}, ${input.source}, ${input.timeZone ?? null}
     )
     ON CONFLICT (webinar_id, email) DO NOTHING
     RETURNING *, FALSE AS is_student
@@ -588,7 +592,8 @@ export async function addRegistration(input: {
   const existing = await sql`
     UPDATE webinar_registrations
     SET marketing_opt_in = marketing_opt_in OR ${input.marketingOptIn},
-        stage = COALESCE(stage, ${input.stage})
+        stage = COALESCE(stage, ${input.stage}),
+        time_zone = COALESCE(${input.timeZone ?? null}, time_zone)
     WHERE webinar_id = ${input.webinarId} AND email = ${input.email}
     RETURNING *, FALSE AS is_student
   ` as RegistrationRow[];
@@ -618,15 +623,16 @@ export interface RegistrationToEmail {
   email: string;
   firstName: string | null;
   webinarId: number;
+  timeZone: string | null;
 }
 
 /** Sign-ups that are due one automatic email, oldest webinars first. */
 export async function registrationsDueEmail(kind: 'reminder_24h' | 'reminder_1h' | 'recording', limit: number): Promise<RegistrationToEmail[]> {
-  let rows: Array<{ id: number; email: string; first_name: string | null; webinar_id: number }>;
+  let rows: Array<{ id: number; email: string; first_name: string | null; webinar_id: number; time_zone: string | null }>;
   if (kind === 'reminder_24h') {
     // Within 24 hours of the start, and only for people who signed up before that window opened.
     rows = await sql`
-      SELECT r.id, r.email, r.first_name, r.webinar_id
+      SELECT r.id, r.email, r.first_name, r.webinar_id, r.time_zone
       FROM webinar_registrations r JOIN webinars w ON w.id = r.webinar_id
       WHERE w.status = 'published' AND w.reminder_24h AND r.reminder_24h_sent_at IS NULL
         AND w.starts_at > NOW() + INTERVAL '1 hour'
@@ -637,7 +643,7 @@ export async function registrationsDueEmail(kind: 'reminder_24h' | 'reminder_1h'
     ` as typeof rows;
   } else if (kind === 'reminder_1h') {
     rows = await sql`
-      SELECT r.id, r.email, r.first_name, r.webinar_id
+      SELECT r.id, r.email, r.first_name, r.webinar_id, r.time_zone
       FROM webinar_registrations r JOIN webinars w ON w.id = r.webinar_id
       WHERE w.status = 'published' AND w.reminder_1h AND r.reminder_1h_sent_at IS NULL
         AND w.starts_at > NOW()
@@ -649,7 +655,7 @@ export async function registrationsDueEmail(kind: 'reminder_24h' | 'reminder_1h'
   } else {
     // After the session ends and a recording link is set. Stops after 30 days so old sessions stay quiet.
     rows = await sql`
-      SELECT r.id, r.email, r.first_name, r.webinar_id
+      SELECT r.id, r.email, r.first_name, r.webinar_id, r.time_zone
       FROM webinar_registrations r JOIN webinars w ON w.id = r.webinar_id
       WHERE w.status = 'published' AND w.email_recording AND w.recording_url IS NOT NULL
         AND r.recording_sent_at IS NULL
@@ -659,14 +665,14 @@ export async function registrationsDueEmail(kind: 'reminder_24h' | 'reminder_1h'
       LIMIT ${limit}
     ` as typeof rows;
   }
-  return rows.map(r => ({ id: r.id, email: r.email, firstName: r.first_name, webinarId: r.webinar_id }));
+  return rows.map(r => ({ id: r.id, email: r.email, firstName: r.first_name, webinarId: r.webinar_id, timeZone: r.time_zone }));
 }
 
 export async function allRegistrationEmails(webinarId: number): Promise<RegistrationToEmail[]> {
   const rows = await sql`
-    SELECT id, email, first_name, webinar_id FROM webinar_registrations WHERE webinar_id = ${webinarId} ORDER BY id
-  ` as Array<{ id: number; email: string; first_name: string | null; webinar_id: number }>;
-  return rows.map(r => ({ id: r.id, email: r.email, firstName: r.first_name, webinarId: r.webinar_id }));
+    SELECT id, email, first_name, webinar_id, time_zone FROM webinar_registrations WHERE webinar_id = ${webinarId} ORDER BY id
+  ` as Array<{ id: number; email: string; first_name: string | null; webinar_id: number; time_zone: string | null }>;
+  return rows.map(r => ({ id: r.id, email: r.email, firstName: r.first_name, webinarId: r.webinar_id, timeZone: r.time_zone }));
 }
 
 export type { WebinarRow };
