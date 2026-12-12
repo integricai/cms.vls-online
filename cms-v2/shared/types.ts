@@ -1145,6 +1145,8 @@ export interface WebinarRegistrationRow {
   marketingOptIn: boolean;
   source: 'website' | 'vault';
   isStudent: boolean;
+  /** Browser time zone at sign-up (e.g. Asia/Dubai); null when unknown. */
+  timeZone: string | null;
   createdAt: string;
 }
 

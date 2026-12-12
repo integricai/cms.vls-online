@@ -223,7 +223,7 @@ router.post('/:id/registrations/:registrationId/resend', async (req, res) => {
     const page = await listRegistrations(id, { pageSize: null });
     const reg = page.items.find(r => r.id === registrationId);
     if (!reg) return res.status(404).json({ ok: false, error: 'Registration not found' });
-    await resendConfirmation(webinar, { id: reg.id, email: reg.email, firstName: reg.firstName });
+    await resendConfirmation(webinar, { id: reg.id, email: reg.email, firstName: reg.firstName, timeZone: reg.timeZone });
     return res.json({ ok: true, data: { sent: true } });
   } catch (err) {
     return fail(res, err, 'Unable to send the email');

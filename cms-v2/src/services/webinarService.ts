@@ -12,6 +12,7 @@ import {
   type RegistrationEmailColumn,
   webinarEndsAt,
 } from '../models/webinar';
+import { cleanTimeZone } from '../../shared/webinarTimes';
 import { subscribeToWebinarAlerts } from './newsletterService';
 import {
   confirmationMessage,
@@ -35,6 +36,8 @@ export interface RegistrationRequest {
   email: string;
   stage: string | null;
   marketingOptIn: boolean;
+  /** The registrant's IANA time zone from their browser, e.g. Asia/Karachi. */
+  timeZone: string | null;
 }
 
 export function parseRegistrationRequest(body: unknown): RegistrationRequest {
@@ -45,7 +48,7 @@ export function parseRegistrationRequest(body: unknown): RegistrationRequest {
   const stage = String(b.stage ?? '').trim().slice(0, 120) || null;
   if (!firstName) throw new WebinarRegistrationError('First name is required', 400);
   if (!EMAIL_PATTERN.test(email)) throw new WebinarRegistrationError('A valid email address is required', 400);
-  return { firstName, lastName, email, stage, marketingOptIn: b.marketingOptIn === true };
+  return { firstName, lastName, email, stage, marketingOptIn: b.marketingOptIn === true, timeZone: cleanTimeZone(b.timeZone) };
 }
 
 /**
@@ -93,6 +96,7 @@ export async function registerForWebinar(
     stage: input.stage,
     marketingOptIn: input.marketingOptIn,
     source: options.source,
+    timeZone: input.timeZone,
   });
 
   if (input.marketingOptIn) {
@@ -105,7 +109,7 @@ export async function registerForWebinar(
 
   if (!alreadyRegistered && webinar.sendConfirmation) {
     try {
-      await sendWebinarEmail(input.email, confirmationMessage(webinar, input.firstName));
+      await sendWebinarEmail(input.email, confirmationMessage(webinar, input.firstName, input.timeZone ?? registration.timeZone));
       await markRegistrationEmailed(registration.id, 'confirmation_sent_at');
     } catch (err) {
       // The seat is saved either way. The team can resend from the Vault.
@@ -164,7 +168,7 @@ export async function runWebinarEmails(): Promise<WebinarEmailRunResult> {
       if (!w) return;
       const message = job.kind === 'recording'
         ? recordingMessage(w, reg.firstName)
-        : reminderMessage(w, reg.firstName, job.kind === 'reminder_24h' ? '24h' : '1h');
+        : reminderMessage(w, reg.firstName, job.kind === 'reminder_24h' ? '24h' : '1h', reg.timeZone);
       try {
         await sendWebinarEmail(reg.email, message);
         await markRegistrationEmailed(reg.id, job.column);
@@ -185,7 +189,7 @@ export async function emailAllRegistrants(webinar: WebinarAdmin, subject: string
   let failed = 0;
   await inPool(people, async (reg) => {
     try {
-      await sendWebinarEmail(reg.email, customMessage(webinar, reg.firstName, subject, body));
+      await sendWebinarEmail(reg.email, customMessage(webinar, reg.firstName, subject, body, reg.timeZone));
       sent += 1;
     } catch (err) {
       failed += 1;
@@ -195,7 +199,7 @@ export async function emailAllRegistrants(webinar: WebinarAdmin, subject: string
   return { sent, failed };
 }
 
-export async function resendConfirmation(webinar: WebinarAdmin, registration: { id: number; email: string; firstName: string | null }): Promise<void> {
-  await sendWebinarEmail(registration.email, confirmationMessage(webinar, registration.firstName));
+export async function resendConfirmation(webinar: WebinarAdmin, registration: { id: number; email: string; firstName: string | null; timeZone?: string | null }): Promise<void> {
+  await sendWebinarEmail(registration.email, confirmationMessage(webinar, registration.firstName, registration.timeZone));
   await markRegistrationEmailed(registration.id, 'confirmation_sent_at');
 }
