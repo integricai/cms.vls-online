@@ -408,6 +408,8 @@ void (async () => {
     });
   } finally {
     globalThis.fetch = realFetchForAddons;
+    if (previous.secret === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = previous.secret;
   }
   run('adds each ticked book and course as its own Stripe line', () => {
     assert.strictEqual(addonLine.get('line_items[1][price_data][product_data][name]'), 'FA1 Course Book');

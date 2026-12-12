@@ -1,7 +1,9 @@
 import assert from 'assert';
 import {
   comboDiscountedAmount,
+  comboQuoteItems,
   ComboBundlePriceError,
+  paperListAmounts,
   quoteComboCharge,
   resolveComboDiscountPercent,
   workbookBundleDiscountPercent,
@@ -53,7 +55,8 @@ run('workbook bundle discounts each vault selling price', () => {
   assert.strictEqual(quote.presentmentAmount, 36);
   assert.strictEqual(quote.presentmentCurrency, 'GBP');
   assert.strictEqual(quote.lines.length, 2);
-  assert.strictEqual(quote.lines[0]?.listAmountUsd, 40);
+  assert.strictEqual(quote.lines[0]?.listAmountUsd, 25);
+  assert.strictEqual(quote.lines.reduce((sum, line) => sum + line.listAmountUsd, 0), quote.listAmountUsd);
 });
 
 run('35% off a summed total rounds to cents', () => {
@@ -217,6 +220,10 @@ run('an ACCA course combo discounts the Evendeals total by how many courses are 
   assert.strictEqual(two.discountPercent, 10);
   assert.strictEqual(two.presentmentAmount, 144);
   assert.strictEqual(two.presentmentCurrency, 'GBP');
+  assert.strictEqual(two.lines.length, 2);
+  assert.deepStrictEqual(two.lines.map((line) => line.listAmountUsd), [100, 100]);
+  const lineTotal = two.lines.reduce((sum, line) => sum + line.listAmountUsd, 0);
+  assert.ok(Math.abs(lineTotal - two.listAmountUsd) < 0.001);
 
   const three = quoteComboCharge([[paper], [paper], [paper]], null, 35, 1, { evendealsBase: true });
   assert.strictEqual(three.chargeAmountUsd, 255);
@@ -236,7 +243,24 @@ run('a notes pack charges each paper offer and keeps the catalogue as the list',
   assert.strictEqual(quote.listAmountUsd, 24);
   assert.strictEqual(quote.chargeAmountUsd, 19.2);
   assert.strictEqual(quote.discountPercent, 20);
+  assert.deepStrictEqual(quote.lines.map((line) => line.listAmountUsd), [12, 12]);
   assert.strictEqual(quote.lines.reduce((sum, line) => sum + line.listAmountUsd, 0), 24);
+});
+
+run('paper list amounts add up to the quoted list total', () => {
+  assert.deepStrictEqual(paperListAmounts([10.004, 10.004, 10.004], 30.01), [10, 10, 10.01]);
+  const items = comboQuoteItems(
+    [
+      { zenlerCourseId: '12918', title: 'ACCA BT' },
+      { zenlerCourseId: '12919', title: 'ACCA MA' },
+    ],
+    [
+      { planName: 'March 2027 session', listAmount: 100 },
+      { planName: 'March 2027 session', listAmount: 100 },
+    ],
+  );
+  assert.strictEqual(items.reduce((sum, item) => sum + item.listAmount, 0), 200);
+  assert.deepStrictEqual(items.map((item) => item.zenlerCourseId), ['12918', '12919']);
 });
 
 run('each selected course is listed at the price that went into the total', () => {

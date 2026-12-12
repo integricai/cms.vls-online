@@ -67,6 +67,20 @@ export type ComboChargeLine = {
   listAmountUsd: number;
 };
 
+export type ComboQuotePaperLine = {
+  planName: string;
+  /** This paper's share of listAmount. The lines add up to listAmount. */
+  listAmount: number;
+};
+
+/** One chosen paper on the payment page. listAmount values add up to the quote list total. */
+export type ComboQuoteItem = {
+  zenlerCourseId: string;
+  title: string;
+  planName: string;
+  listAmount: number;
+};
+
 export type ComboChargeQuote = {
   listAmountUsd: number;
   chargeAmountUsd: number;
@@ -88,6 +102,19 @@ export type ComboChargeQuote = {
 
 export function roundComboMoney(amount: number): number {
   return Math.round(amount * 100) / 100;
+}
+
+/**
+ * Round each paper's list price, then put any leftover cent on the last paper.
+ * The payment page only shows the papers when these amounts add up to the list total.
+ */
+export function paperListAmounts(rawAmounts: number[], total: number): number[] {
+  if (rawAmounts.length === 0) return [];
+  const rounded = rawAmounts.map((amount) => roundComboMoney(amount));
+  const drift = roundComboMoney(total - rounded.reduce((sum, amount) => sum + amount, 0));
+  const last = rounded.length - 1;
+  rounded[last] = roundComboMoney((rounded[last] ?? 0) + drift);
+  return rounded;
 }
 
 export function comboDiscountedAmount(
@@ -270,6 +297,7 @@ export function quoteComboCharge(
     : null;
 
   const chosen: ComboPlanAmount[] = [];
+  const lineRaw: number[] = [];
   let list = 0;
   let selling = 0;
   const workbookBundle = options?.workbookBundle === true;
@@ -289,6 +317,7 @@ export function quoteComboCharge(
       throw new ComboBundlePriceError('Pricing is unavailable for one of the selected courses.');
     }
     chosen.push(plan);
+    lineRaw.push(sellingBase ? sellingUsd(plan) : plan.amount);
     list += plan.amount;
     if (chargeSellingPrice || sellingBase) selling += sellingUsd(plan);
   }
@@ -316,6 +345,7 @@ export function quoteComboCharge(
     : chargeSellingPrice
       ? localSellingCharge(chosen)
       : localComboCharge(chosen, discountPercent);
+  const allocated = paperListAmounts(lineRaw, listAmountUsd);
   return {
     listAmountUsd,
     chargeAmountUsd,
@@ -328,13 +358,26 @@ export function quoteComboCharge(
     sessionTitle,
     sessionMonth: chosenSession?.month ?? null,
     sessionYear: chosenSession?.year ?? null,
-    lines: chosen.map(plan => ({
+    lines: chosen.map((plan, index) => ({
       zenlerCourseId: plan.zenlerCourseId?.trim() || null,
       courseName: plan.courseName?.trim() || null,
       planTitle: plan.sessionTitle?.trim() || null,
-      listAmountUsd: roundComboMoney(plan.amount),
+      listAmountUsd: allocated[index] ?? roundComboMoney(plan.amount),
     })),
   };
+}
+
+/** Payment-page rows. Titles come from the vault course; amounts come from the quote lines. */
+export function comboQuoteItems(
+  papers: Array<{ zenlerCourseId: string; title: string }>,
+  lines: ComboQuotePaperLine[],
+): ComboQuoteItem[] {
+  return papers.map((paper, index) => ({
+    zenlerCourseId: paper.zenlerCourseId,
+    title: paper.title.trim() || `Course ${index + 1}`,
+    planName: lines[index]?.planName ?? '',
+    listAmount: lines[index]?.listAmount ?? 0,
+  }));
 }
 
 /** Stripe zero-decimal currencies. Payment confirmation treats minor units as cents. */

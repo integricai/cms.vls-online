@@ -1,6 +1,7 @@
 import { COMBO_MIN_COURSES } from './comboBundlePrice';
 import { getCourseById as getCmsCourseById } from '../models/course';
 import {
+  isAccaCoursesComboStory,
   isSinglePurchaseComboStory,
   normalizeComboStorySlug,
   resolveMultiCourseAllowlistFromStorySlug,
@@ -75,6 +76,29 @@ export function assertBundleCheckoutHasSelection(input: {
   );
 }
 
+/**
+ * The public price API serves a combo shell from its active prices and does not
+ * look at courses.is_active. Checkout has to accept that same shell. A normal
+ * course still has to be active.
+ */
+export function courseIsOpenForCheckout(
+  course: { isActive: boolean } | null | undefined,
+  comboCheckout: boolean,
+): boolean {
+  if (!course) return false;
+  if (course.isActive) return true;
+  return comboCheckout;
+}
+
+/** Notes, workbooks, and the ACCA courses pack can be bought as a single paper. */
+export function comboCheckoutMinimum(input: {
+  singlePurchase: boolean;
+  comboStorySlug?: string | null;
+}): number {
+  if (input.singlePurchase || isAccaCoursesComboStory(input.comboStorySlug)) return 1;
+  return COMBO_MIN_COURSES;
+}
+
 /** Course combos need two papers. Notes packs accept one. Both stop at the page allowlist. */
 export function assertComboSelectionSize(
   count: number,
@@ -108,7 +132,9 @@ export async function validateMultiCourseAccessSelection(input: {
   }
 
   const bundle = await getCmsCourseById(input.bundleCourseId);
-  if (!bundle || !bundle.isActive) {
+  // Combo shells stay purchasable when the price is active, even if the course
+  // row was marked inactive. The papers, not the shell, are what get enrolled.
+  if (!bundle || !courseIsOpenForCheckout(bundle, true)) {
     throw new MultiCourseAccessError('Bundle course not found or inactive.', 404);
   }
 
@@ -133,7 +159,11 @@ export async function validateMultiCourseAccessSelection(input: {
 
   const ids = normalizeZenlerIds(input.accessZenlerCourseIds);
   const singlePurchase = story.singlePurchase || isSinglePurchaseComboStory(null, slug);
-  assertComboSelectionSize(ids.length, story.allowlist.length, singlePurchase ? 1 : COMBO_MIN_COURSES);
+  assertComboSelectionSize(
+    ids.length,
+    story.allowlist.length,
+    comboCheckoutMinimum({ singlePurchase, comboStorySlug: slug }),
+  );
 
   const invalid = ids.filter((id) => !story.allowlist.includes(id));
   if (invalid.length) {

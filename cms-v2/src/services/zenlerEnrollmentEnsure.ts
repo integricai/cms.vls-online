@@ -74,6 +74,11 @@ async function enrollOrderCourses(order: PaymentOrder) {
     ? await resolvePlanId(order)
     : undefined;
   const primaryZenlerCourseId = String(order.zenlerCourseId ?? '').trim();
+  const upsellIds = new Set(
+    (order.upsellZenlerCourseIds ?? [])
+      .map((id) => String(id).trim())
+      .filter((id) => /^\d+$/.test(id) && id !== primaryZenlerCourseId),
+  );
   const chosenPassword = await readStudentPassword(order.id).catch((err: unknown) => {
     console.error('[zenler-enrollment] could not read the chosen password', order.id, err);
     return null;
@@ -86,7 +91,9 @@ async function enrollOrderCourses(order: PaymentOrder) {
   const statuses: string[] = [];
 
   for (const zenlerCourseId of courseIds) {
-    const ownPlanId = !session && zenlerCourseId !== primaryZenlerCourseId
+    const ownPlanId = (
+      upsellIds.has(zenlerCourseId) || !session
+    ) && zenlerCourseId !== primaryZenlerCourseId
       ? await resolvePlanIdForZenlerCourse(order.id, zenlerCourseId)
       : undefined;
     const planId = zenlerPlanIdForAccessCourse({
@@ -95,6 +102,7 @@ async function enrollOrderCourses(order: PaymentOrder) {
       hasExamSession: session != null,
       bundlePlanId,
       ownPlanId,
+      upsell: upsellIds.has(zenlerCourseId),
     });
     const enrollment = await enrollStudentInZenlerCourse({
       email,
@@ -153,7 +161,11 @@ async function resolvePlanId(order: PaymentOrder): Promise<number | undefined> {
   return parseZenlerPlanId(price?.zenlerPricingCode);
 }
 
-/** The published plan on a notes course. A lookup failure falls back to the order plan. */
+/**
+ * The published Zenler plan on an added course.
+ * Prefer the default price when it has a plan id, otherwise any price that does.
+ * A missing id must not be replaced with another course's plan.
+ */
 async function resolvePlanIdForZenlerCourse(
   orderId: number,
   zenlerCourseId: string,
@@ -161,10 +173,14 @@ async function resolvePlanIdForZenlerCourse(
   try {
     const course = await listActiveGeoPricesByZenlerCourseId(zenlerCourseId);
     const prices = course?.prices ?? [];
-    const price = prices.find((item) => item.isDefault) ?? prices[0];
-    return parseZenlerPlanId(price?.zenlerPricingCode);
+    const withPlan = prices.flatMap((item) => {
+      const planId = parseZenlerPlanId(item.zenlerPricingCode);
+      return planId == null ? [] : [{ isDefault: item.isDefault, planId }];
+    });
+    const chosen = withPlan.find((item) => item.isDefault) ?? withPlan[0];
+    return chosen?.planId;
   } catch (err) {
-    console.error('[zenler-enrollment] could not read the notes plan', orderId, zenlerCourseId, err);
+    console.error('[zenler-enrollment] could not read the added course plan', orderId, zenlerCourseId, err);
     return undefined;
   }
 }

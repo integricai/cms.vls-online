@@ -59,6 +59,7 @@ import { freeEnrolHandler } from './freeEnrol';
 import {
   MultiCourseAccessError,
   assertBundleCheckoutHasSelection,
+  courseIsOpenForCheckout,
   parseAccessZenlerCourseIds,
   parseComboStorySlug,
   validateMultiCourseAccessSelection,
@@ -488,13 +489,16 @@ router.post('/checkout-quote', schoolAccountRateLimit, async (req: Request, res:
       listAmount: priced.listAmount,
       chargeAmount,
       currency: priced.chargeCurrency,
+      discountPercent: retakeApplied
+        ? computeDiscountPercent(priced.listAmount, chargeAmount)
+        : priced.discountPercent,
       retakeApplied,
       // The checkout page picks its "what you get" list from these three.
       qualification: priced.course.qualification ?? '',
       courseLevels: priced.course.courseLevels ?? [],
       courseOption: priced.course.courseOption ?? '',
-      // A combo lists each paper at its catalogue price. The amounts add up to
-      // listAmount, and discountPercent comes off that total to give chargeAmount.
+      // Each paper's listAmount is its share of listAmount. The payment page
+      // hides the list when those rows do not add up.
       ...(priced.comboLines?.length
         ? {
           items: priced.comboLines.map(line => ({
@@ -730,8 +734,19 @@ async function priceCheckoutSelection(
   }
   if (!courseId) return { ok: false, status: 400, error: 'courseId or coursePriceId is required' };
 
+  const requestBody = req.body && typeof req.body === 'object'
+    ? req.body as Record<string, unknown>
+    : {};
+  const requestedAccessIds = parseAccessZenlerCourseIds(requestBody);
+  const comboStorySlug = parseComboStorySlug(requestBody);
+  const comboCheckout = requestedAccessIds.length > 0 || comboStorySlug.length > 0;
+
   const course = await getCmsCourseById(courseId);
-  if (!course || !course.isActive) return { ok: false, status: 404, error: 'Course not found or inactive' };
+  // GET /api/publish-course-pricing still returns an inactive combo shell when its
+  // price is active. Course 77 (Zenler 165390) is that shell. A single course stays gated.
+  if (!course || !courseIsOpenForCheckout(course, comboCheckout)) {
+    return { ok: false, status: 404, error: 'Course not found or inactive' };
+  }
 
   const geo = detectCountryFromRequest(req);
   const clientIp = detectClientIpFromRequest(req);
@@ -800,7 +815,8 @@ async function priceCheckoutSelection(
     throw err;
   }
 
-  if (!usedPageQuote && resolved.lookupFailed) {
+  // The shell price is only a checkout handle. The papers are priced below.
+  if (!comboCheckout && !usedPageQuote && resolved.lookupFailed) {
     return { ok: false, status: 503, error: PRICING_UNAVAILABLE };
   }
   if (!usedPageQuote) {
@@ -810,7 +826,7 @@ async function priceCheckoutSelection(
     );
   }
 
-  if (!resolved.price.durationDays || resolved.price.durationDays <= 0) {
+  if (!comboCheckout && (!resolved.price.durationDays || resolved.price.durationDays <= 0)) {
     return { ok: false, status: 400, error: 'Selected price plan has no duration_days configured' };
   }
 
@@ -822,8 +838,6 @@ async function priceCheckoutSelection(
   let optionType = resolved.price.name;
   let examSession: { month: number; year: number } | null = null;
   let comboLines: ComboChargeLine[] | null = null;
-  const requestedAccessIds = parseAccessZenlerCourseIds(req.body ?? {});
-  const comboStorySlug = parseComboStorySlug(req.body ?? {});
   const configuredComboZenlerCourseIds = await resolveConfiguredComboZenlerCourseIds();
   let accessZenlerCourseIds: string[] | null = null;
   assertBundleCheckoutHasSelection({
