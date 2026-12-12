@@ -86,6 +86,13 @@ router.get('/', requireRole('admin'), async (req, res, next) => {
         : 'all'
     ) as 'all' | 'subscribed' | 'unsubscribed';
 
+    const webinarAlertsRaw = String(req.query.webinarAlerts ?? 'all');
+    const webinarAlerts = (
+      ['all', 'subscribed', 'unsubscribed'].includes(webinarAlertsRaw)
+        ? webinarAlertsRaw
+        : 'all'
+    ) as 'all' | 'subscribed' | 'unsubscribed';
+
     const purchaseRaw = String(req.query.hasPurchased ?? 'yes');
     const hasPurchased = (
       ['all', 'yes', 'no', 'cms'].includes(purchaseRaw) ? purchaseRaw : 'yes'
@@ -100,6 +107,7 @@ router.get('/', requireRole('admin'), async (req, res, next) => {
       search,
       courseId: courseId ?? undefined,
       newsletter,
+      webinarAlerts,
       hasPurchased,
       hasRefund: hasRefund || undefined,
       examStatus,
@@ -130,6 +138,7 @@ router.get('/export', requireRole('admin'), async (req, res, next) => {
       'country_code',
       'zenler_user_id',
       'newsletter_subscribed',
+      'webinar_alerts_subscribed',
       'source',
       'purchase_count',
       'refund_count',
@@ -149,6 +158,7 @@ router.get('/export', requireRole('admin'), async (req, res, next) => {
         s.countryCode,
         s.zenlerUserId,
         s.newsletterSubscribed,
+        s.webinarAlertsSubscribed,
         s.source,
         s.purchaseCount,
         s.refundCount,

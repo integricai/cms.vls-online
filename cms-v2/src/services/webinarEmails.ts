@@ -1,0 +1,207 @@
+import type { WebinarAdmin } from '../../shared/types';
+import { defaultCheckoutSiteUrl } from './checkoutSiteUrl';
+import { renderBrandedEmail, sendEmail } from './paymentEmails';
+
+const UK = 'Europe/London';
+const COLOURS = {
+  navy: '#0f1e3c',
+  blue: '#1E50C8',
+  text: '#334155',
+  muted: '#64748b',
+  border: '#e2e8f0',
+  panel: '#f4f7fb',
+  font: 'Poppins, Arial, Helvetica, sans-serif',
+};
+
+function esc(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function p(html: string): string {
+  return `<p style="margin:0 0 16px;font-family:${COLOURS.font};font-size:15px;line-height:1.65;color:${COLOURS.text};">${html}</p>`;
+}
+
+function button(url: string, label: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 12px 16px 0;display:inline-table;">
+    <tr><td style="background-color:${COLOURS.blue};border-radius:8px;">
+      <a href="${esc(url)}" style="display:inline-block;padding:14px 22px;font-family:${COLOURS.font};font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;">${esc(label)}</a>
+    </td></tr>
+  </table>`;
+}
+
+function detailBox(rows: Array<[string, string]>): string {
+  const body = rows.map(([label, value], i) => {
+    const border = i < rows.length - 1 ? `border-bottom:1px solid ${COLOURS.border};` : '';
+    return `<tr>
+      <td style="padding:12px 16px;${border}font-family:${COLOURS.font};font-size:13px;color:${COLOURS.muted};width:110px;vertical-align:top;">${esc(label)}</td>
+      <td style="padding:12px 16px;${border}font-family:${COLOURS.font};font-size:14px;font-weight:600;color:${COLOURS.navy};vertical-align:top;">${esc(value)}</td>
+    </tr>`;
+  }).join('');
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px;border:1px solid ${COLOURS.border};background-color:${COLOURS.panel};border-radius:8px;">${body}</table>`;
+}
+
+/** "Thursday 14 January 2027, 7:00 pm UK time" */
+export function webinarWhenText(webinar: Pick<WebinarAdmin, 'startsAt'>): string {
+  const start = new Date(webinar.startsAt);
+  const day = new Intl.DateTimeFormat('en-GB', {
+    timeZone: UK, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+  }).format(start);
+  const time = new Intl.DateTimeFormat('en-GB', {
+    timeZone: UK, hour: 'numeric', minute: '2-digit', hour12: true,
+  }).format(start).replace(/\s?([ap])\.?m\.?/i, ' $1m').toLowerCase();
+  return `${day}, ${time} UK time`;
+}
+
+export function webinarLinks(webinar: Pick<WebinarAdmin, 'slug'>) {
+  const site = defaultCheckoutSiteUrl();
+  return {
+    page: `${site}/webinars/${webinar.slug}`,
+    calendar: `${site}/api/v1/webinars/${webinar.slug}/calendar`,
+    hub: `${site}/webinars`,
+  };
+}
+
+function greeting(firstName: string | null | undefined): string {
+  const name = String(firstName ?? '').trim();
+  return name ? `Hi ${name},` : 'Hi,';
+}
+
+function hostText(webinar: WebinarAdmin): string {
+  return webinar.hostName ? webinar.hostName : 'a VLS tutor';
+}
+
+function joinBlock(webinar: WebinarAdmin): { html: string; text: string } {
+  if (webinar.joiningUrl) {
+    return {
+      html: button(webinar.joiningUrl, `Join on ${webinar.platform}`)
+        + p(`Or copy this link: <a href="${esc(webinar.joiningUrl)}" style="color:${COLOURS.blue};">${esc(webinar.joiningUrl)}</a>`),
+      text: `Join on ${webinar.platform}: ${webinar.joiningUrl}`,
+    };
+  }
+  return {
+    html: p('We will email your joining link before the session starts.'),
+    text: 'We will email your joining link before the session starts.',
+  };
+}
+
+type Message = { subject: string; text: string; html: string };
+
+export function confirmationMessage(webinar: WebinarAdmin, firstName: string | null): Message {
+  const when = webinarWhenText(webinar);
+  const links = webinarLinks(webinar);
+  const join = joinBlock(webinar);
+  const subject = `You're registered: ${webinar.title}`;
+  const html = renderBrandedEmail({
+    title: "You're registered",
+    preheader: `${webinar.title}, ${when}`,
+    bodyHtml: [
+      p(esc(greeting(firstName))),
+      p(`Your seat is saved for our free live webinar with ${esc(hostText(webinar))}.`),
+      detailBox([
+        ['Webinar', webinar.title],
+        ['When', when],
+        ['Length', `${webinar.durationMinutes} minutes`],
+        ['Where', `Online (${webinar.platform})`],
+      ]),
+      join.html,
+      p(`<a href="${esc(links.calendar)}" style="color:${COLOURS.blue};font-weight:600;">Add it to your calendar</a> so you don't miss it.`),
+      p('Bring your questions. There is a live Q&amp;A at the end.'),
+    ].join(''),
+  });
+  const text = [
+    greeting(firstName),
+    '',
+    `Your seat is saved for our free live webinar with ${hostText(webinar)}.`,
+    '',
+    `Webinar: ${webinar.title}`,
+    `When: ${when}`,
+    `Length: ${webinar.durationMinutes} minutes`,
+    '',
+    join.text,
+    `Add to your calendar: ${links.calendar}`,
+    '',
+    'VLS Online',
+  ].join('\n');
+  return { subject, text, html };
+}
+
+export function reminderMessage(webinar: WebinarAdmin, firstName: string | null, kind: '24h' | '1h'): Message {
+  const when = webinarWhenText(webinar);
+  const join = joinBlock(webinar);
+  const lead = kind === '24h' ? 'Your free webinar is tomorrow.' : 'Your free webinar starts in one hour.';
+  const subject = kind === '24h' ? `Tomorrow: ${webinar.title}` : `Starting in 1 hour: ${webinar.title}`;
+  const html = renderBrandedEmail({
+    title: kind === '24h' ? 'See you tomorrow' : 'Starting soon',
+    preheader: `${webinar.title}, ${when}`,
+    bodyHtml: [
+      p(esc(greeting(firstName))),
+      p(esc(lead)),
+      detailBox([
+        ['Webinar', webinar.title],
+        ['When', when],
+        ['Host', hostText(webinar)],
+      ]),
+      join.html,
+    ].join(''),
+  });
+  const text = [greeting(firstName), '', lead, '', `Webinar: ${webinar.title}`, `When: ${when}`, '', join.text, '', 'VLS Online'].join('\n');
+  return { subject, text, html };
+}
+
+export function recordingMessage(webinar: WebinarAdmin, firstName: string | null): Message {
+  const links = webinarLinks(webinar);
+  const subject = `The recording is ready: ${webinar.title}`;
+  const course = webinar.courseName && webinar.courseUrl
+    ? {
+        url: webinar.courseUrl.startsWith('/') ? `${defaultCheckoutSiteUrl()}${webinar.courseUrl}` : webinar.courseUrl,
+        name: webinar.courseName,
+      }
+    : null;
+  const html = renderBrandedEmail({
+    title: 'Watch the recording',
+    preheader: webinar.title,
+    bodyHtml: [
+      p(esc(greeting(firstName))),
+      p(`Thank you for registering for <strong>${esc(webinar.title)}</strong>. The recording is now ready to watch at any time.`),
+      button(webinar.recordingUrl ?? links.page, 'Watch the recording'),
+      course ? p(`Ready for the next step? <a href="${esc(course.url)}" style="color:${COLOURS.blue};font-weight:600;">See the ${esc(course.name)} course</a>.`) : '',
+      p(`More free sessions are on <a href="${esc(links.hub)}" style="color:${COLOURS.blue};">our webinars page</a>.`),
+    ].join(''),
+  });
+  const text = [
+    greeting(firstName),
+    '',
+    `Thank you for registering for ${webinar.title}. The recording is now ready:`,
+    webinar.recordingUrl ?? links.page,
+    course ? `\nNext step: ${course.name} ${course.url}` : '',
+    '',
+    `More free sessions: ${links.hub}`,
+    '',
+    'VLS Online',
+  ].join('\n');
+  return { subject, text, html };
+}
+
+/** A message the team writes in the Vault. Blank lines start new paragraphs. */
+export function customMessage(webinar: WebinarAdmin, firstName: string | null, subject: string, body: string): Message {
+  const paragraphs = body.split(/\r?\n\s*\r?\n/).map(s => s.trim()).filter(Boolean);
+  const html = renderBrandedEmail({
+    title: subject,
+    preheader: webinar.title,
+    bodyHtml: [
+      p(esc(greeting(firstName))),
+      ...paragraphs.map(par => p(esc(par).replace(/\r?\n/g, '<br>'))),
+      detailBox([['Webinar', webinar.title], ['When', webinarWhenText(webinar)]]),
+    ].join(''),
+  });
+  const text = [greeting(firstName), '', ...paragraphs.flatMap(par => [par, '']), `Webinar: ${webinar.title}`, `When: ${webinarWhenText(webinar)}`, '', 'VLS Online'].join('\n');
+  return { subject, text, html };
+}
+
+export async function sendWebinarEmail(to: string, message: Message): Promise<void> {
+  await sendEmail({ to, ...message });
+}

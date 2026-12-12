@@ -44,7 +44,7 @@ function examLabel(status: string): string {
 
 function toCsv(students: StudentListItem[]): string {
   const header = [
-    'id', 'email', 'first_name', 'last_name', 'phone', 'newsletter', 'source',
+    'id', 'email', 'first_name', 'last_name', 'phone', 'newsletter', 'webinar_alerts', 'source',
     'purchase_count', 'refund_count', 'courses', 'zenler_user_id',
   ];
   const escape = (v: string | number | boolean | null | undefined) => {
@@ -52,7 +52,7 @@ function toCsv(students: StudentListItem[]): string {
     return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
   const rows = students.map((s) => [
-    s.id, s.email, s.firstName, s.lastName, s.phone, s.newsletterSubscribed, s.source,
+    s.id, s.email, s.firstName, s.lastName, s.phone, s.newsletterSubscribed, s.webinarAlertsSubscribed, s.source,
     s.purchaseCount, s.refundCount, s.courseNames.join('; '), s.zenlerUserId,
   ].map(escape).join(','));
   return [header.join(','), ...rows].join('\n');
@@ -81,6 +81,7 @@ export default function StudentsList() {
   const [search, setSearch] = useState('');
   const [courseId, setCourseId] = useState('');
   const [newsletter, setNewsletter] = useState<'all' | 'subscribed' | 'unsubscribed'>('all');
+  const [webinarAlerts, setWebinarAlerts] = useState<'all' | 'subscribed' | 'unsubscribed'>('all');
   const [hasPurchased, setHasPurchased] = useState<StudentPurchaseFilter>('yes');
   const [hasRefund, setHasRefund] = useState(false);
   const [examFilter, setExamFilter] = useState('');
@@ -101,10 +102,11 @@ export default function StudentsList() {
     if (search.trim()) params.set('search', search.trim());
     if (courseId) params.set('courseId', courseId);
     if (newsletter !== 'all') params.set('newsletter', newsletter);
+    if (webinarAlerts !== 'all') params.set('webinarAlerts', webinarAlerts);
     if (hasRefund) params.set('hasRefund', 'true');
     if (examFilter) params.set('examStatus', examFilter);
     return `?${params.toString()}`;
-  }, [listPage, hasPurchased, search, courseId, newsletter, hasRefund, examFilter]);
+  }, [listPage, hasPurchased, search, courseId, newsletter, webinarAlerts, hasRefund, examFilter]);
 
   async function loadStudents() {
     setLoading(true);
@@ -165,7 +167,7 @@ export default function StudentsList() {
 
   useEffect(() => {
     setListPage(1);
-  }, [hasPurchased, search, courseId, newsletter, hasRefund, examFilter]);
+  }, [hasPurchased, search, courseId, newsletter, webinarAlerts, hasRefund, examFilter]);
 
   useEffect(() => {
     void loadStudents();
@@ -719,6 +721,18 @@ export default function StudentsList() {
               <option value="unsubscribed">Not subscribed</option>
             </select>
           </label>
+          <label className="flex flex-col gap-1 text-xs text-slate-500">
+            Webinar alerts
+            <select
+              value={webinarAlerts}
+              onChange={(e) => setWebinarAlerts(e.target.value as typeof webinarAlerts)}
+              className="w-40 rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-800"
+            >
+              <option value="all">All</option>
+              <option value="subscribed">Subscribed</option>
+              <option value="unsubscribed">Not subscribed</option>
+            </select>
+          </label>
           <label className="flex items-center gap-2 pb-1.5 text-sm text-slate-700">
             <input
               type="checkbox"
@@ -772,6 +786,7 @@ export default function StudentsList() {
                     <th className="px-4 py-3 font-semibold">Courses</th>
                     <th className="px-4 py-3 font-semibold">Purchases</th>
                     <th className="px-4 py-3 font-semibold">Newsletter</th>
+                    <th className="px-4 py-3 font-semibold">Webinar alerts</th>
                     <th className="px-4 py-3 font-semibold">Source</th>
                   </tr>
                 </thead>
@@ -802,6 +817,9 @@ export default function StudentsList() {
                       </td>
                       <td className="px-4 py-3 text-slate-600">
                         {student.newsletterSubscribed ? 'Yes' : 'No'}
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">
+                        {student.webinarAlertsSubscribed ? 'Yes' : 'No'}
                       </td>
                       <td className="px-4 py-3 text-slate-600">{student.source || '—'}</td>
                     </tr>
@@ -842,6 +860,14 @@ export default function StudentsList() {
                     <dd className="text-slate-700">
                       {detail.newsletterSubscribed
                         ? `Subscribed ${formatDate(detail.newsletterSubscribedAt)}`
+                        : 'Not subscribed'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-slate-400">Webinar alerts</dt>
+                    <dd className="text-slate-700">
+                      {detail.webinarAlertsSubscribed
+                        ? `Subscribed ${formatDate(detail.webinarAlertsSubscribedAt)}`
                         : 'Not subscribed'}
                     </dd>
                   </div>

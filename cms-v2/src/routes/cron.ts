@@ -5,6 +5,7 @@ import { reconcileIncompletePaidOrders } from '../services/payments/fulfillment'
 import { expireDueSessionEnrollments } from '../services/sessionAccessExpiry';
 import { runCheckoutFollowups } from '../services/checkoutFollowups';
 import { runUrlHealthCheck } from '../services/urlHealthCheck';
+import { runWebinarEmails } from '../services/webinarService';
 
 const router = Router();
 
@@ -25,6 +26,25 @@ router.get('/checkout-followups', handleCheckoutFollowups);
 router.post('/checkout-followups', handleCheckoutFollowups);
 router.get('/health-check', handleHealthCheck);
 router.post('/health-check', handleHealthCheck);
+router.get('/webinar-emails', handleWebinarEmails);
+router.post('/webinar-emails', handleWebinarEmails);
+
+async function handleWebinarEmails(req: Request, res: Response): Promise<void> {
+  if (!cronAuthorized(req)) {
+    res.status(401).json({ ok: false, error: 'Unauthorized' });
+    return;
+  }
+
+  try {
+    const result = await runWebinarEmails();
+    const ok = result.failed === 0;
+    res.status(ok ? 200 : 502).json({ ok, data: result });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Webinar emails failed';
+    console.error('[cron/webinar-emails]', err);
+    res.status(500).json({ ok: false, error: message });
+  }
+}
 
 async function handleHealthCheck(req: Request, res: Response): Promise<void> {
   if (!cronAuthorized(req)) {

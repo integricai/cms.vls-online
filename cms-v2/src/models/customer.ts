@@ -20,6 +20,8 @@ interface DbRow {
   stripe_customer_id: string | null;
   newsletter_subscribed: boolean;
   newsletter_subscribed_at: Date | null;
+  webinar_alerts_subscribed: boolean | null;
+  webinar_alerts_subscribed_at: Date | null;
   mailerlite_subscriber_id: string | null;
   source: CustomerSource | null;
   last_zenler_synced_at: Date | null;
@@ -46,6 +48,8 @@ function rowToCustomer(row: DbRow): Customer {
     stripeCustomerId: row.stripe_customer_id,
     newsletterSubscribed: Boolean(row.newsletter_subscribed),
     newsletterSubscribedAt: row.newsletter_subscribed_at,
+    webinarAlertsSubscribed: Boolean(row.webinar_alerts_subscribed),
+    webinarAlertsSubscribedAt: row.webinar_alerts_subscribed_at ?? null,
     mailerliteSubscriberId: row.mailerlite_subscriber_id,
     source: row.source,
     lastZenlerSyncedAt: row.last_zenler_synced_at,
@@ -67,6 +71,8 @@ function rowToStudentListItem(row: StudentListDbRow): StudentListItem {
     stripeCustomerId: customer.stripeCustomerId,
     newsletterSubscribed: customer.newsletterSubscribed,
     newsletterSubscribedAt: customer.newsletterSubscribedAt,
+    webinarAlertsSubscribed: customer.webinarAlertsSubscribed,
+    webinarAlertsSubscribedAt: customer.webinarAlertsSubscribedAt,
     source: customer.source,
     lastZenlerSyncedAt: customer.lastZenlerSyncedAt,
     createdAt: customer.createdAt,
@@ -179,6 +185,7 @@ export type ListStudentsFilters = {
   search?: string;
   courseId?: number;
   newsletter?: 'all' | 'subscribed' | 'unsubscribed';
+  webinarAlerts?: 'all' | 'subscribed' | 'unsubscribed';
   hasRefund?: boolean;
   hasPurchased?: StudentPurchaseFilter;
   examStatus?: string;
@@ -192,6 +199,7 @@ export async function listStudents(filters: ListStudentsFilters = {}): Promise<S
   const search = filters.search?.trim().toLowerCase() || null;
   const courseId = filters.courseId ?? null;
   const newsletter = filters.newsletter ?? 'all';
+  const webinarAlerts = filters.webinarAlerts ?? 'all';
   const hasRefund = filters.hasRefund === true;
   const hasPurchased = filters.hasPurchased ?? 'all';
   const examStatus = filters.examStatus?.trim() || null;
@@ -253,6 +261,11 @@ export async function listStudents(filters: ListStudentsFilters = {}): Promise<S
       ${newsletter}::text = 'all'
       OR (${newsletter}::text = 'subscribed' AND cu.newsletter_subscribed = TRUE)
       OR (${newsletter}::text = 'unsubscribed' AND cu.newsletter_subscribed = FALSE)
+    )
+    AND (
+      ${webinarAlerts}::text = 'all'
+      OR (${webinarAlerts}::text = 'subscribed' AND cu.webinar_alerts_subscribed = TRUE)
+      OR (${webinarAlerts}::text = 'unsubscribed' AND cu.webinar_alerts_subscribed = FALSE)
     )
     AND (
       ${hasRefund}::boolean = FALSE

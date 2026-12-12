@@ -296,7 +296,7 @@ export interface CoursePricingSummary {
   updatedAt: Date | string | null;
 }
 
-export type CustomerSource = 'stripe' | 'paypal' | 'zenler_sync' | 'newsletter' | 'manual';
+export type CustomerSource = 'stripe' | 'paypal' | 'zenler_sync' | 'newsletter' | 'webinar' | 'manual';
 
 export type PaymentProviderId = 'stripe' | 'paypal';
 
@@ -315,6 +315,8 @@ export interface Customer {
   stripeCustomerId: string | null;
   newsletterSubscribed: boolean;
   newsletterSubscribedAt: Date | null;
+  webinarAlertsSubscribed: boolean;
+  webinarAlertsSubscribedAt: Date | null;
   mailerliteSubscriberId: string | null;
   source: CustomerSource | null;
   lastZenlerSyncedAt: Date | null;
@@ -411,6 +413,8 @@ export interface StudentListItem {
   stripeCustomerId: string | null;
   newsletterSubscribed: boolean;
   newsletterSubscribedAt: Date | null;
+  webinarAlertsSubscribed: boolean;
+  webinarAlertsSubscribedAt: Date | null;
   source: CustomerSource | null;
   lastZenlerSyncedAt: Date | null;
   createdAt: Date;
@@ -1065,3 +1069,86 @@ export interface ApiError {
 }
 
 export type ApiResponse<T = unknown> = ApiSuccess<T> | ApiError;
+
+// ── Webinars ────────────────────────────────────────────────────────────────
+
+export type WebinarStoredStatus = 'draft' | 'published' | 'cancelled';
+/** What the Vault list shows: stored status plus seats and time. */
+export type WebinarDisplayStatus = 'Draft' | 'Published' | 'Full' | 'Completed' | 'Cancelled';
+export type WebinarRegistrationCloses = 'start' | '1h' | '24h';
+
+export interface WebinarAgendaItem {
+  time: string;
+  item: string;
+}
+
+export interface WebinarInput {
+  slug: string;
+  title: string;
+  qualification: string;
+  topic: string | null;
+  summary: string;
+  date: string;
+  startTime: string;
+  durationMinutes: number;
+  timezone: string;
+  tutorId: number | null;
+  hostName: string | null;
+  platform: string;
+  joiningUrl: string | null;
+  recordingUrl: string | null;
+  courseName: string | null;
+  courseUrl: string | null;
+  seatLimit: number;
+  registrationCloses: WebinarRegistrationCloses;
+  sendConfirmation: boolean;
+  reminder24h: boolean;
+  reminder1h: boolean;
+  emailRecording: boolean;
+  learningPoints: string[];
+  agenda: WebinarAgendaItem[];
+  featured: boolean;
+  hidden: boolean;
+}
+
+export interface WebinarAdmin extends WebinarInput {
+  id: number;
+  status: WebinarStoredStatus;
+  displayStatus: WebinarDisplayStatus;
+  startsAt: string;
+  registrationCount: number;
+  publishedAt: string | null;
+  cancelledAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WebinarListSummary {
+  upcoming: number;
+  drafts: number;
+  upcomingRegistrations: number;
+  recordingsPublished: number;
+}
+
+export interface WebinarRegistrationRow {
+  id: number;
+  webinarId: number;
+  customerId: number | null;
+  email: string;
+  firstName: string | null;
+  lastName: string | null;
+  stage: string | null;
+  marketingOptIn: boolean;
+  source: 'website' | 'vault';
+  isStudent: boolean;
+  createdAt: string;
+}
+
+export interface WebinarRegistrationPage {
+  items: WebinarRegistrationRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  stats: { registered: number; students: number; marketing: number };
+}
