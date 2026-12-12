@@ -177,3 +177,39 @@ run('keeps the existing-account instructions for a returning student', () => {
   assert.doesNotMatch(message.text, /Set your password/);
   assert.doesNotMatch(message.text, new RegExp(VLS_SCHOOL_PASSWORD_RESET_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 });
+
+run('a workbook confirmation names the interactive workbook and the school', () => {
+  const access = studentPaymentAccessInstructions({
+    email: 'ada@vls-online.com',
+    product: 'interactive_workbook',
+    access: {
+      isNewZenlerUser: false,
+      temporaryPassword: null,
+      courseAccessUrl: login,
+      zenlerEnrollmentStatus: 'enrolled',
+    },
+  });
+  assert.match(access.text, /Open your interactive workbook at:/);
+  assert.match(access.text, /under My Courses/);
+  assert.match(access.html, /Open your interactive workbook/);
+  assert.doesNotMatch(`${access.text}\n${access.html}`, /notes|pdf|download/i);
+  assert.doesNotMatch(access.text, /Access your course/);
+
+  const staged = stagingPurchaseConfirmation({
+    name: 'Ada',
+    email: 'ada@vls-online.com',
+    courseTitle: 'ACCA TX Interactive Workbook',
+    amountLabel: '£39.00',
+    loginUrl: login,
+    isNewZenlerUser: false,
+    temporaryPassword: null,
+    zenlerEnrollmentStatus: 'enrolled',
+    product: 'interactive_workbook',
+  });
+  assert.ok(staged);
+  assert.equal(staged.subject, 'Your ACCA TX Interactive Workbook — VLS Online');
+  assert.match(staged.text, /Workbook: ACCA TX Interactive Workbook/);
+  assert.match(staged.text, /under My Courses/);
+  assert.doesNotMatch(staged.text, /Course:/);
+  assert.doesNotMatch(`${staged.text}\n${staged.html}`, /notes|pdf|download/i);
+});
