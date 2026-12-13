@@ -8,6 +8,8 @@ import {
   updateZenlerEnrollment,
 } from '../models/paymentOrder';
 import { updateCustomerZenlerUserId } from '../models/customer';
+import { getQualificationOfferRuleByQualification } from '../models/qualificationOfferRule';
+import { displayedExamSessionForPrice } from './courseDisplayPricing';
 import { parseZenlerPlanId } from './zenlerApi';
 import { courseAccessUrlForEnrollment, enrollmentStatusBlocksAccessEmail } from './schoolAccess';
 import {
@@ -96,12 +98,16 @@ async function enrollOrderCourses(order: PaymentOrder) {
     ) && zenlerCourseId !== primaryZenlerCourseId
       ? await resolvePlanIdForZenlerCourse(order.id, zenlerCourseId)
       : undefined;
+    const paperPlanId = !upsellIds.has(zenlerCourseId) && zenlerCourseId !== primaryZenlerCourseId
+      ? await resolveComboPaperPlanId(order, zenlerCourseId, session)
+      : undefined;
     const planId = zenlerPlanIdForAccessCourse({
       zenlerCourseId,
       primaryZenlerCourseId,
       hasExamSession: session != null,
       bundlePlanId,
       ownPlanId,
+      paperPlanId,
       upsell: upsellIds.has(zenlerCourseId),
     });
     const enrollment = await enrollStudentInZenlerCourse({
@@ -181,6 +187,40 @@ async function resolvePlanIdForZenlerCourse(
     return chosen?.planId;
   } catch (err) {
     console.error('[zenler-enrollment] could not read the added course plan', orderId, zenlerCourseId, err);
+    return undefined;
+  }
+}
+
+/**
+ * The Zenler plan a combo paper was sold on.
+ * Newer orders keep the price picked for each paper. Older sitting orders fall back to the
+ * paper's price that the course page shows for the order's sitting.
+ */
+async function resolveComboPaperPlanId(
+  order: PaymentOrder,
+  zenlerCourseId: string,
+  session: { month: number; year: number } | null,
+): Promise<number | undefined> {
+  try {
+    const pickedPriceId = order.comboPaperPriceIds?.[zenlerCourseId];
+    if (pickedPriceId) {
+      const price = await getGeoPriceById(pickedPriceId);
+      if (price && String(price.zenlerCourseId ?? '').trim() === zenlerCourseId) {
+        const planId = parseZenlerPlanId(price.zenlerPricingCode);
+        if (planId != null) return planId;
+      }
+    }
+    if (!session) return undefined;
+    const course = await listActiveGeoPricesByZenlerCourseId(zenlerCourseId);
+    if (!course?.prices.length) return undefined;
+    const rule = await getQualificationOfferRuleByQualification(course.qualification);
+    const match = course.prices.find((price) => {
+      const sitting = displayedExamSessionForPrice(course.prices, rule, course.courseId, price.id);
+      return sitting?.month === session.month && sitting?.year === session.year;
+    });
+    return match ? parseZenlerPlanId(match.zenlerPricingCode) ?? undefined : undefined;
+  } catch (err) {
+    console.error('[zenler-enrollment] could not read the combo paper plan', order.id, zenlerCourseId, err);
     return undefined;
   }
 }

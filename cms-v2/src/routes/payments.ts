@@ -11,6 +11,7 @@ import {
   saveOfferedPresentment,
   savePaymentOrderBooks,
   savePaymentOrderCheckoutLines,
+  savePaymentOrderCheckoutSource,
   savePaymentOrderUpsells,
   type PaymentOrder,
 } from '../models/paymentOrder';
@@ -66,6 +67,7 @@ import {
 } from '../services/multiCourseAccess';
 import { resolveConfiguredComboZenlerCourseIds } from '../services/multiCourseStoryblokAllowlist';
 import { ComboBundlePriceError, priceComboAccessSelection, type ComboChargeLine } from '../services/comboBundlePrice';
+import { comboPaperPriceIds, conversionPagePath } from '../services/checkoutSource';
 import { examSessionForCoursePrice } from '../services/courseDisplayPricing';
 import { normalizeExamSession, sessionAccessEndsAt, sessionSaleLabel } from '../../shared/sessionAccess';
 import {
@@ -1070,6 +1072,10 @@ async function createGeoPriceCheckout(req: Request, res: Response, next: NextFun
       attribution,
       environment,
       provider: providerId,
+    });
+    await savePaymentOrderCheckoutSource(order.id, {
+      checkoutPagePath: conversionPagePath(req.body?.cancelPath),
+      comboPaperPriceIds: comboPaperPriceIds(priced.comboLines),
     });
     if (upsellOffers.length) {
       await savePaymentOrderUpsells(order.id, upsellOffers.map((offer) => offer.zenlerCourseId));

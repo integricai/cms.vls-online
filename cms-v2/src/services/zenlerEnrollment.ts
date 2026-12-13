@@ -73,7 +73,8 @@ export function zenlerAlreadyEnrolledMessage(message: string): boolean {
 
 /**
  * Notes papers have no exam sitting, so each one is enrolled on its own Zenler plan.
- * A sitting combo keeps the single plan already chosen for the order.
+ * A sitting combo paper is enrolled on the plan of the price it was charged on (paperPlanId).
+ * The combo shell's plan belongs to another Zenler course and sitting, so a sitting paper never gets it.
  * An upsell is a different course: it must never be enrolled on the purchased course's plan.
  */
 export function zenlerPlanIdForAccessCourse(input: {
@@ -82,22 +83,19 @@ export function zenlerPlanIdForAccessCourse(input: {
   hasExamSession: boolean;
   bundlePlanId: number | undefined;
   ownPlanId: number | undefined;
+  /** Plan of the price picked for this paper, or of the paper's price for the order's sitting. */
+  paperPlanId?: number | undefined;
   upsell?: boolean;
 }): number | undefined {
-  if (input.upsell) {
-    return input.ownPlanId != null && input.ownPlanId > 0 ? input.ownPlanId : undefined;
-  }
+  const positive = (id: number | undefined) => (id != null && id > 0 ? id : undefined);
+  if (input.upsell) return positive(input.ownPlanId);
   const courseId = input.zenlerCourseId.trim();
   const primary = input.primaryZenlerCourseId.trim();
-  if (
-    !input.hasExamSession
-    && courseId !== primary
-    && input.ownPlanId != null
-    && input.ownPlanId > 0
-  ) {
-    return input.ownPlanId;
-  }
-  return input.bundlePlanId;
+  if (courseId === primary) return input.bundlePlanId;
+  const paperPlanId = positive(input.paperPlanId);
+  if (paperPlanId) return paperPlanId;
+  if (!input.hasExamSession) return positive(input.ownPlanId) ?? input.bundlePlanId;
+  return undefined;
 }
 
 /** A failed paper stays retryable. Papers that enrolled are skipped on the next attempt. */

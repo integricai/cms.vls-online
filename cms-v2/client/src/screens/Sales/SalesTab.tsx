@@ -69,6 +69,7 @@ function processorLabel(sale: SaleListItem): string {
 }
 
 function courseTitle(sale: SaleListItem): string {
+  if (sale.comboCourseNames?.length) return sale.comboCourseNames.join(', ');
   return sale.courseName || (sale.courseId != null ? `Course #${sale.courseId}` : '—');
 }
 
@@ -392,6 +393,7 @@ function downloadSales(rows: SaleListItem[], from: string, to: string) {
     'User Email',
     'Category',
     'Course',
+    'Conversion page',
     'Session',
     'Country',
     'Payment Method',
@@ -409,6 +411,7 @@ function downloadSales(rows: SaleListItem[], from: string, to: string) {
     sale.customerEmail ?? '',
     sale.category,
     saleCourseExportLabel(courseTitle(sale), sale),
+    sale.conversionPage ?? '',
     saleListSessionLabel(sale.durationDays, sale.expiryDate, sale.paymentReason, sale.sessionMonth, sale.sessionYear),
     countryLabel(sale.countryCode),
     sale.paymentMethod ?? '',
@@ -547,7 +550,7 @@ export default function SalesTab() {
     return linked.length > 0 ? linked : tutors;
   }
 
-  const columnCount = 16;
+  const columnCount = 17;
   const visibleSales = category === 'All' ? sales : sales.filter(sale => sale.category === category);
   const visibleSandbox = category === 'All' ? sandboxSales : sandboxSales.filter(sale => sale.category === category);
   const totals = dollarTotals(visibleSales, usdRates);
@@ -682,6 +685,7 @@ export default function SalesTab() {
                 <th className="px-3 py-2">User email</th>
                 <th className="px-3 py-2">Category</th>
                 <th className="px-3 py-2">Course</th>
+                <th className="px-3 py-2">Conversion page</th>
                 <th className="px-3 py-2">Session</th>
                 <th className="px-3 py-2">Country</th>
                 <th className="px-3 py-2">Payment method</th>
@@ -713,10 +717,15 @@ export default function SalesTab() {
                     <td className="px-3 py-2">{sale.customerEmail || '—'}</td>
                     <td className="px-3 py-2 whitespace-nowrap">{sale.category}</td>
                     <td className="px-3 py-2">
-                      <div>{courseTitle(sale)}</div>
+                      {sale.comboCourseNames?.length
+                        ? sale.comboCourseNames.map(name => <div key={name}>{name}</div>)
+                        : <div>{courseTitle(sale)}</div>}
                       {addons.length ? (
                         <div className="text-[11px] text-slate-500">{addons.join(', ')}</div>
                       ) : null}
+                    </td>
+                    <td className="px-3 py-2" title={sale.conversionPagePath ?? undefined}>
+                      {sale.conversionPage ?? '—'}
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">
                       {saleListSessionLabel(sale.durationDays, sale.expiryDate, sale.paymentReason, sale.sessionMonth, sale.sessionYear)}

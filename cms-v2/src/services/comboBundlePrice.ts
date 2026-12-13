@@ -64,6 +64,8 @@ export type ComboChargeLine = {
   zenlerCourseId: string | null;
   courseName: string | null;
   planTitle: string | null;
+  /** Vault price the paper was charged on. Its Zenler plan is the one the paper is enrolled on. */
+  coursePriceId: number | null;
   listAmountUsd: number;
 };
 
@@ -362,6 +364,7 @@ export function quoteComboCharge(
       zenlerCourseId: plan.zenlerCourseId?.trim() || null,
       courseName: plan.courseName?.trim() || null,
       planTitle: plan.sessionTitle?.trim() || null,
+      coursePriceId: plan.coursePriceId != null && plan.coursePriceId > 0 ? plan.coursePriceId : null,
       listAmountUsd: allocated[index] ?? roundComboMoney(plan.amount),
     })),
   };
