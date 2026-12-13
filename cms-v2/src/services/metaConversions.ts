@@ -10,6 +10,7 @@ import { createHash } from 'crypto';
 import type { PaymentOrder } from '../models/paymentOrder';
 import { fetchWithTimeout } from '../utils/fetchWithTimeout';
 import { hashEmailForAds, normalizePhoneE164 } from './attribution';
+import { MetaDeliveryError } from './metaDeliveryPolicy';
 
 export const DEFAULT_META_PIXEL_ID = '1187799681576907';
 const GRAPH_VERSION = 'v21.0';
@@ -17,6 +18,20 @@ const GRAPH_VERSION = 'v21.0';
 export type MetaPurchaseRequest = {
   data: Array<Record<string, unknown>>;
 };
+
+export function hashMetaName(value: string): string | null {
+  const normalized = value.normalize('NFC').trim().toLowerCase().replace(/[\s\p{P}\p{S}\d]/gu, '');
+  return normalized ? createHash('sha256').update(normalized).digest('hex') : null;
+}
+
+export function metaEventSourceUrl(order: PaymentOrder): string {
+  const path = order.checkoutPagePath?.trim();
+  if (path?.startsWith('/') && !path.startsWith('//')) {
+    const url = new URL(path, 'https://vls-online.com');
+    if (url.origin === 'https://vls-online.com') return `${url.origin}${url.pathname}`;
+  }
+  return 'https://vls-online.com/payment-success';
+}
 
 export function hashPhoneForMeta(
   phone: string | null | undefined,
@@ -52,15 +67,24 @@ export function readMetaCapiConfig(): { pixelId: string; accessToken: string } |
 export function buildMetaPurchaseRequest(order: PaymentOrder): MetaPurchaseRequest | null {
   if (order.checkoutEnvironment !== 'production') return null;
   if (order.status !== 'Paid') return null;
+  if (order.marketingConsent !== true) return null;
   if (typeof order.amount !== 'number' || !Number.isFinite(order.amount) || order.amount <= 0) return null;
   const currency = (order.currency || '').trim().toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) return null;
 
   const userData: Record<string, unknown> = {};
-  const email = hashEmailForAds(order.studentEmail ?? order.stripeCustomerEmail);
+  const email = hashEmailForAds(order.studentEmail?.trim() || order.providerCustomerEmail || order.stripeCustomerEmail);
   const phone = hashPhoneForMeta(order.studentPhone, order.countryCode);
   if (email) userData.em = [email];
   if (phone) userData.ph = [phone];
+  const names = order.studentName?.trim().split(/\s+/) ?? [];
+  const firstName = hashMetaName(names[0] ?? '');
+  const lastName = hashMetaName(names.slice(1).join(' '));
+  if (firstName) userData.fn = [firstName];
+  if (lastName) userData.ln = [lastName];
+  if (order.customerId && Number.isSafeInteger(order.customerId) && order.customerId > 0) {
+    userData.external_id = [createHash('sha256').update(`vls-customer-${order.customerId}`).digest('hex')];
+  }
   const ip = clientIp(order.attrClientIp);
   if (ip) userData.client_ip_address = ip;
   const userAgent = order.attrUserAgent?.trim() ?? '';
@@ -77,7 +101,7 @@ export function buildMetaPurchaseRequest(order: PaymentOrder): MetaPurchaseReque
       event_time: Math.floor((order.paidAt ?? order.createdAt).getTime() / 1000),
       event_id: `po-${order.id}`,
       action_source: 'website',
-      event_source_url: 'https://vls-online.com/payment-success',
+      event_source_url: metaEventSourceUrl(order),
       user_data: userData,
       custom_data: {
         value: order.amount,
@@ -89,31 +113,42 @@ export function buildMetaPurchaseRequest(order: PaymentOrder): MetaPurchaseReque
   };
 }
 
-export async function sendMetaPurchaseConversion(order: PaymentOrder): Promise<{ sent: boolean; reason?: string }> {
+export async function sendMetaPurchaseConversion(
+  order: PaymentOrder,
+  options?: { testEventCode?: string },
+): Promise<{ sent: boolean; reason?: string }> {
   const body = buildMetaPurchaseRequest(order);
   if (!body) return { sent: false, reason: 'order is not a production purchase' };
 
   const config = readMetaCapiConfig();
   if (!config) return { sent: false, reason: 'Meta Conversions API is not configured' };
 
+  const testEventCode = options?.testEventCode?.trim();
+  if (testEventCode && !/^[A-Za-z0-9_-]{1,100}$/.test(testEventCode)) {
+    throw new MetaDeliveryError('Invalid Meta test event code', false);
+  }
+
   const response = await fetchWithTimeout(
     `https://graph.facebook.com/${GRAPH_VERSION}/${config.pixelId}/events`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...body, access_token: config.accessToken }),
+      body: JSON.stringify({ ...body, access_token: config.accessToken, ...(testEventCode ? { test_event_code: testEventCode } : {}) }),
       timeoutMs: 10_000,
     },
   );
   const payload = await response.json() as {
     events_received?: number;
-    error?: { message?: string };
+    error?: { code?: number; error_subcode?: number; is_transient?: boolean };
   };
   if (!response.ok) {
-    throw new Error(payload.error?.message || `Meta CAPI failed (${response.status})`);
+    const code = payload.error?.code;
+    const retryable = response.status >= 500 || response.status === 429
+      || payload.error?.is_transient === true || [1, 2, 4, 17, 32, 190, 613].includes(code ?? 0);
+    throw new MetaDeliveryError(`Meta CAPI HTTP ${response.status}, code ${code ?? 'unknown'}`, retryable);
   }
-  if (!payload.events_received) {
-    throw new Error('Meta CAPI accepted the request but received no events');
+  if (payload.events_received !== 1) {
+    throw new MetaDeliveryError('Meta CAPI acknowledged zero events', true);
   }
   return { sent: true };
 }

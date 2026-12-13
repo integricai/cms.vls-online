@@ -9,6 +9,7 @@ import { sessionUnenrollDelayMs } from '../../shared/sessionAccess';
 export type PaymentOrderStatus = 'Pending' | 'Paid' | 'Failed' | 'Cancelled' | 'Refunded';
 
 export interface PaymentOrder {
+  marketingConsent?: boolean | null;
   id: number;
   paymentOptionId: number | null;
   courseId: number | null;
@@ -86,6 +87,7 @@ export interface PaymentOrder {
 }
 
 interface DbRow {
+  marketing_consent?: boolean | null;
   id: number;
   payment_option_id: number | null;
   course_id: number | null;
@@ -208,6 +210,7 @@ function rowToOrder(row: DbRow): PaymentOrder {
     gbraid: row.gbraid ?? null,
     wbraid: row.wbraid ?? null,
     fbclid: row.fbclid ?? null,
+    marketingConsent: row.marketing_consent ?? null,
     fbp: row.fbp ?? null,
     fbc: row.fbc ?? null,
     utmSource: row.utm_source ?? null,
@@ -270,7 +273,7 @@ export async function createPaymentOrder(data: {
        gclid, gbraid, wbraid, fbclid, fbp, fbc,
        utm_source, utm_medium, utm_campaign, utm_content, utm_term,
        gad_source, gad_campaign_id,
-       landing_page, checkout_environment, attr_user_agent, attr_client_ip, attr_captured_at)
+       landing_page, checkout_environment, attr_user_agent, attr_client_ip, attr_captured_at, marketing_consent)
     VALUES
       (${data.paymentOptionId ?? null}, ${data.courseId ?? null}, ${data.coursePriceId ?? null},
        ${data.customerId ?? null}, ${data.zenlerCourseId}, ${data.accessZenlerCourseIds ?? null}, ${data.courseTitle},
@@ -285,7 +288,7 @@ export async function createPaymentOrder(data: {
        ${attr?.utmContent ?? null}, ${attr?.utmTerm ?? null},
        ${attr?.gadSource ?? null}, ${attr?.gadCampaignId ?? null},
        ${attr?.landingPage ?? null}, ${environment}, ${attr?.userAgent ?? null}, ${attr?.clientIp ?? null},
-       ${attr?.capturedAt ?? null})
+       ${attr?.capturedAt ?? null}, ${attr?.marketingConsent ?? null})
     RETURNING *
   `;
   const order = rowToOrder(rows[0] as DbRow);
@@ -601,6 +604,7 @@ export async function markPaymentOrderPaid(data: {
   // Claim Pending → Paid in one statement. A concurrent webhook and /status
   // both see Pending on the read above; only the update that matches wins.
   const rows = await sql`
+    WITH paid AS (
     UPDATE payment_orders
     SET status = 'Paid',
         provider = ${provider},
@@ -616,6 +620,15 @@ export async function markPaymentOrderPaid(data: {
     WHERE id = ${data.orderId}
       AND status = 'Pending'
     RETURNING *
+    ), queued AS (
+      INSERT INTO meta_purchase_deliveries (order_id, event_id, event_time, status, last_error)
+      SELECT id, 'po-' || id, paid_at,
+        CASE WHEN marketing_consent IS TRUE THEN 'pending' ELSE 'skipped' END,
+        CASE WHEN marketing_consent IS TRUE THEN NULL ELSE 'Marketing consent not granted' END
+      FROM paid
+      WHERE checkout_environment = 'production' AND amount > 0
+      ON CONFLICT (order_id) DO NOTHING
+    ) SELECT * FROM paid
   `;
   const paid = rows[0] as DbRow | undefined;
   if (!paid) {

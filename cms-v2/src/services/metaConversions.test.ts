@@ -5,6 +5,8 @@ import {
   buildMetaPurchaseRequest,
   hashPhoneForMeta,
   readMetaCapiConfig,
+  hashMetaName,
+  metaEventSourceUrl,
 } from './metaConversions';
 
 function run(name: string, fn: () => void): void {
@@ -19,6 +21,7 @@ function run(name: string, fn: () => void): void {
 
 function order(partial: Partial<PaymentOrder>): PaymentOrder {
   return {
+    marketingConsent: true,
     id: 41,
     paymentOptionId: null,
     courseId: 1,
@@ -113,6 +116,9 @@ run('production purchase includes the shared event id and hashed contact', () =>
 });
 
 run('staging and unpaid orders are not sent', () => {
+  assert.strictEqual(buildMetaPurchaseRequest(order({ marketingConsent: false })), null);
+  assert.strictEqual(buildMetaPurchaseRequest(order({ marketingConsent: null })), null);
+  assert.strictEqual(buildMetaPurchaseRequest(order({ marketingConsent: undefined })), null);
   assert.strictEqual(buildMetaPurchaseRequest(order({ checkoutEnvironment: 'staging' })), null);
   assert.strictEqual(buildMetaPurchaseRequest(order({ status: 'Pending' })), null);
   assert.strictEqual(buildMetaPurchaseRequest(order({ amount: 0 })), null);
@@ -134,6 +140,17 @@ run('config is absent until the access token is set', () => {
   else process.env.META_CAPI_ACCESS_TOKEN = previousToken;
   if (previousPixel === undefined) delete process.env.META_PIXEL_ID;
   else process.env.META_PIXEL_ID = previousPixel;
+});
+
+run('customer matching uses normalized hashes and safe event URLs', () => {
+  const user = buildMetaPurchaseRequest(order({ studentName: ' Test Student ', customerId: 3 }))!.data[0].user_data as Record<string, string[]>;
+  assert.deepEqual(user.fn, [hashMetaName('test')]);
+  assert.deepEqual(user.ln, [hashMetaName('student')]);
+  assert.deepEqual(user.external_id, [createHash('sha256').update('vls-customer-3').digest('hex')]);
+  assert.equal(hashMetaName(''), null);
+  assert.equal(hashMetaName('  O’NEIL  '), hashMetaName('oneil'));
+  assert.equal(metaEventSourceUrl(order({ checkoutPagePath: '/courses/f1?email=private' })), 'https://vls-online.com/courses/f1');
+  assert.equal(metaEventSourceUrl(order({ checkoutPagePath: '//example.com' })), 'https://vls-online.com/payment-success');
 });
 
 console.log('metaConversions.test.ts ok');
