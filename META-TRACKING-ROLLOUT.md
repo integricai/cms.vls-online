@@ -28,7 +28,7 @@ Names and a stable customer ID are normalized/hashed for server matching. Existi
 - Vercel lists `META_CAPI_ACCESS_TOKEN`; its protected value was unavailable to the local environment-run diagnostic. Token validity remains unverified. Absence from a local export is not evidence that the deployed variable is missing.
 - Read-only CMS queries show 15 positive-value paid production orders for 2–6 December: 2, 2, 5, 5, 1 by day. This excludes staging orders and does not independently reconcile Stripe balances or Meta reception.
 - No matching entries appeared in the queried CMS system-log table. This does not establish that CAPI succeeded; the old sender swallowed failures/skips and may only have written runtime console logs.
-- Meta account IDs `2604912569564543` and `1836850516499330` are not evidence of catalogue IDs. Catalogue mapping, campaign settings, and Events Manager verification remain external checks.
+- Meta account IDs `2604912569564543` and `1836850516499330` are not catalogue IDs. The user confirmed only regular ads linking to website pages are used. No catalogue integration is required for that scope; the reported DPA warning needs an account-side check for a stale or unintended catalogue association. Campaign settings and Events Manager verification remain external checks.
 
 ## Validation
 
