@@ -95,9 +95,6 @@ export function isZenlerEnrollmentHoldError(err: unknown): boolean {
  */
 export async function reconcilePaidOrder(order: PaymentOrder): Promise<PaymentOrder> {
   if (order.status !== 'Paid') return order;
-  await deliverMetaPurchase(order.id).catch(() => {
-    console.error('[meta] delivery reconciliation unavailable', order.id);
-  });
 
   let current = order;
   let emailContext: ZenlerEnrollmentEmailContext | null = null;

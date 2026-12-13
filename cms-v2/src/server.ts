@@ -57,6 +57,7 @@ import qualificationOfferRulesRouter from './routes/qualificationOfferRules';
 import { listPublicBooks } from './models/book';
 import { getBppBookDiscountPercent } from './services/bppBookDiscount';
 import { createBookCheckoutUrl } from './services/bookCheckout';
+import { proxySecretMatches } from './services/proxySecret';
 import { mapActiveCoursesForFinder } from './services/courseFinderPublish';
 
 const app = express();
@@ -323,6 +324,10 @@ app.get('/api/bpp-books/:id/checkout', async (req, res) => {
       returnTo: typeof req.query.return === 'string' ? req.query.return : '',
       origin: req.get('origin'),
       referer: req.get('referer'),
+      countryCode: detectCountryFromRequest(req).countryCode,
+      marketingConsent: proxySecretMatches(req.get('x-vls-proxy-secret'))
+        ? req.get('x-vls-marketing-consent') === 'true' ? true : req.get('x-vls-marketing-consent') === 'false' ? false : null
+        : null,
     });
     if (!url) return res.status(404).type('text/plain').send('This book is not available to buy.');
     return res.redirect(url);

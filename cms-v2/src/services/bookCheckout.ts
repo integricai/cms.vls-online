@@ -1,4 +1,5 @@
 import type { BookRecord } from '../../shared/types';
+import type { PaymentMarketingContext } from './metaConsent';
 import { resolveCheckoutEnvironment } from './attribution';
 import { resolveCheckoutReturnUrl } from './checkoutSiteUrl';
 import {
@@ -27,7 +28,7 @@ function bookCancelPath(returnUrl: string): string {
 
 export async function createBookCheckoutUrl(
   bookId: number,
-  input: { returnTo?: string; origin?: string | null; referer?: string | null },
+  input: { returnTo?: string; origin?: string | null; referer?: string | null } & PaymentMarketingContext,
 ): Promise<string | null> {
   const { getBook } = await import('../models/book');
   const book = await getBook(bookId);
@@ -50,6 +51,8 @@ export async function createBookCheckoutUrl(
     optionType: 'BPP Book',
     studentName: null,
     studentEmail: null,
+    countryCode: input.countryCode,
+    marketingConsent: input.marketingConsent,
     amount,
     currency,
     environment,

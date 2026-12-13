@@ -116,6 +116,9 @@ run('production purchase includes the shared event id and hashed contact', () =>
 });
 
 run('staging and unpaid orders are not sent', () => {
+  assert.ok(buildMetaPurchaseRequest(order({ marketingConsent: null, countryCode: 'US' })));
+  assert.strictEqual(buildMetaPurchaseRequest(order({ marketingConsent: false, countryCode: 'US' })), null);
+  assert.strictEqual(buildMetaPurchaseRequest(order({ marketingConsent: null, countryCode: null })), null);
   assert.strictEqual(buildMetaPurchaseRequest(order({ marketingConsent: false })), null);
   assert.strictEqual(buildMetaPurchaseRequest(order({ marketingConsent: null })), null);
   assert.strictEqual(buildMetaPurchaseRequest(order({ marketingConsent: undefined })), null);

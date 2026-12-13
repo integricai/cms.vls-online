@@ -31,6 +31,8 @@ async function main() {
   assert.deepEqual(outcomes.pop(), { status: 'retry', error: 'Meta delivery or acknowledgement failed', delayMs: 60000 });
   assert.equal(await deliverMetaPurchase(41, deps), 'sent', 'transient errors can recover');
   outcomes.pop();
+  assert.equal(await deliverMetaPurchase(41, { ...deps, getOrder: async () => ({ ...order, marketingConsent: null, countryCode: 'US' }) }), 'sent');
+  outcomes.pop();
   await deliverMetaPurchase(41, { ...deps, send: async () => ({ sent: false, reason: 'Meta Conversions API is not configured' }) });
   assert.equal(outcomes.pop()?.status, 'retry', 'configuration skips remain retryable');
   await deliverMetaPurchase(41, { ...deps, send: async () => { throw new MetaDeliveryError('Meta CAPI HTTP 400, code 100', false); } });

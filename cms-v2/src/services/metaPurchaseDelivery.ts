@@ -2,6 +2,7 @@ import { claimMetaDelivery, finishMetaDelivery, metaDeliveryCounts } from '../mo
 import { getPaymentOrder } from '../models/paymentOrder';
 import { sendMetaPurchaseConversion } from './metaConversions';
 import { META_AUTOMATIC_DELIVERY_WINDOW_MS, MetaDeliveryError, metaRetryDelayMs } from './metaDeliveryPolicy';
+import { metaMarketingAllowed } from './metaConsent';
 
 /** Dependencies are injectable so failure/recovery tests never contact Meta or production DB. */
 export const metaDeliveryDependencies = {
@@ -18,7 +19,7 @@ export async function deliverMetaPurchase(orderId?: number, deps = metaDeliveryD
       return 'skipped';
     }
     const order = await deps.getOrder(claim.orderId);
-    if (!order || order.status !== 'Paid' || order.marketingConsent !== true
+    if (!order || order.status !== 'Paid' || !metaMarketingAllowed(order)
       || order.checkoutEnvironment !== 'production' || !Number.isFinite(order.amount) || order.amount <= 0) {
       await deps.finish(claim, { status: 'skipped', error: 'Order is no longer an eligible consented purchase' });
       return 'skipped';

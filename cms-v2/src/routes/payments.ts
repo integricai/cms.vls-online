@@ -680,6 +680,9 @@ router.post('/create-checkout-session', checkoutSessionRateLimit, async (req: Re
       checkoutUrl: session.checkoutUrl,
       provider: session.provider,
       checkoutId: session.checkoutId,
+      orderId: order.id,
+      amount: order.amount,
+      currency: order.currency,
     });
   } catch (err) {
     next(err);
@@ -1261,13 +1264,18 @@ async function paymentStatusForSession(
 router.post('/discount-link/open', discountLinkRateLimit, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const token = String((req.body as { token?: unknown } | undefined)?.token ?? '');
+    const marketingContext = {
+      countryCode: detectCountryFromRequest(req).countryCode,
+      marketingConsent: typeof req.body?.marketingConsent === 'boolean' ? req.body.marketingConsent : null,
+    };
     const result = await openDiscountPaymentLink({
       token,
       returnOrigin: parseCheckoutReturnOrigin(req),
       environment: checkoutEnvironmentForRequest(req),
+      marketingContext,
     });
     if (result.status !== 'invalid') return res.json({ ok: true, ...result });
-    const custom = await openCustomPaymentOfferLink(token);
+    const custom = await openCustomPaymentOfferLink(token, marketingContext);
     return res.json({
       ok: true,
       ...custom,

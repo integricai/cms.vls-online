@@ -5,6 +5,7 @@ import type { CheckoutAttribution, CheckoutEnvironment, ConversionUploadStatus }
 import { parsePaymentProviderId, type PaymentProviderId } from '../services/payments/types';
 import { classifyPaidAmount } from '../services/stripeCheckout';
 import { sessionUnenrollDelayMs } from '../../shared/sessionAccess';
+import type { PaymentMarketingContext } from '../services/metaConsent';
 
 export type PaymentOrderStatus = 'Pending' | 'Paid' | 'Failed' | 'Cancelled' | 'Refunded';
 
@@ -233,6 +234,7 @@ function rowToOrder(row: DbRow): PaymentOrder {
 }
 
 export async function createPaymentOrder(data: {
+  marketingConsent?: boolean | null;
   paymentOptionId?: number | null;
   courseId?: number | null;
   coursePriceId?: number | null;
@@ -288,7 +290,7 @@ export async function createPaymentOrder(data: {
        ${attr?.utmContent ?? null}, ${attr?.utmTerm ?? null},
        ${attr?.gadSource ?? null}, ${attr?.gadCampaignId ?? null},
        ${attr?.landingPage ?? null}, ${environment}, ${attr?.userAgent ?? null}, ${attr?.clientIp ?? null},
-       ${attr?.capturedAt ?? null}, ${attr?.marketingConsent ?? null})
+       ${attr?.capturedAt ?? null}, ${data.marketingConsent ?? attr?.marketingConsent ?? null})
     RETURNING *
   `;
   const order = rowToOrder(rows[0] as DbRow);
@@ -494,6 +496,16 @@ export async function getPaymentOrder(id: number): Promise<PaymentOrder | null> 
   return rows[0] ? rowToOrder(rows[0] as DbRow) : null;
 }
 
+/** A link reopened by the buyer may supply a new choice; missing values preserve prior context. */
+export async function rememberPaymentMarketingContext(id: number, context: PaymentMarketingContext): Promise<void> {
+  await sql`
+    UPDATE payment_orders
+    SET marketing_consent = COALESCE(${context.marketingConsent ?? null}::boolean, marketing_consent),
+        country_code = COALESCE(${context.countryCode ?? null}::text, country_code)
+    WHERE id = ${id} AND status = 'Pending'
+  `;
+}
+
 export async function getPaymentOrderByCheckoutId(
   checkoutId: string,
   provider?: PaymentProviderId | null,
@@ -623,8 +635,8 @@ export async function markPaymentOrderPaid(data: {
     ), queued AS (
       INSERT INTO meta_purchase_deliveries (order_id, event_id, event_time, status, last_error)
       SELECT id, 'po-' || id, paid_at,
-        CASE WHEN marketing_consent IS TRUE THEN 'pending' ELSE 'skipped' END,
-        CASE WHEN marketing_consent IS TRUE THEN NULL ELSE 'Marketing consent not granted' END
+        CASE WHEN marketing_consent IS FALSE THEN 'skipped' ELSE 'pending' END,
+        CASE WHEN marketing_consent IS FALSE THEN 'Marketing consent rejected' ELSE NULL END
       FROM paid
       WHERE checkout_environment = 'production' AND amount > 0
       ON CONFLICT (order_id) DO NOTHING

@@ -7,6 +7,7 @@ import {
   getPaymentOrder,
   paymentOrderCheckoutId,
   saveOfferedPresentment,
+  rememberPaymentMarketingContext,
 } from '../models/paymentOrder';
 import {
   consumeRetakeCodeForOrder,
@@ -23,6 +24,7 @@ import {
   type RetakeDiscountCode,
 } from '../models/retakeDiscountCode';
 import type { CheckoutEnvironment } from '../../shared/types';
+import type { PaymentMarketingContext } from './metaConsent';
 import {
   DISCOUNT_LINK_MESSAGES,
   discountLinkExpiresAt,
@@ -441,6 +443,7 @@ export async function openDiscountPaymentLink(input: {
   token: string;
   returnOrigin?: string | null;
   environment: CheckoutEnvironment;
+  marketingContext?: PaymentMarketingContext;
 }): Promise<OpenDiscountLinkResult> {
   const token = input.token.trim();
   if (!/^[A-Za-z0-9_-]{32,128}$/.test(token)) return closedLink('invalid');
@@ -466,6 +469,7 @@ export async function openDiscountPaymentLink(input: {
     const existing = await getPaymentOrder(row.paymentOrderId);
     if (existing?.status === 'Paid' || existing?.status === 'Refunded') return closedLink('used');
     if (existing?.status === 'Pending') {
+      await rememberPaymentMarketingContext(existing.id, input.marketingContext ?? {});
       const sessionId = paymentOrderCheckoutId(existing);
       if (sessionId && existing.provider === 'stripe') {
         const session = await readStripeCheckoutSession(sessionId, existing.checkoutEnvironment);
@@ -483,6 +487,7 @@ export async function openDiscountPaymentLink(input: {
     zenlerCourseId: course.zenlerCourseId,
     courseTitle: course.name,
     optionType: 'discount-link',
+    ...input.marketingContext,
     studentName: `${row.firstName} ${row.lastName}`.trim() || null,
     studentEmail: null,
     amount: charge.amount,

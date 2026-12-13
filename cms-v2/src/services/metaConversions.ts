@@ -11,6 +11,7 @@ import type { PaymentOrder } from '../models/paymentOrder';
 import { fetchWithTimeout } from '../utils/fetchWithTimeout';
 import { hashEmailForAds, normalizePhoneE164 } from './attribution';
 import { MetaDeliveryError } from './metaDeliveryPolicy';
+import { metaMarketingAllowed } from './metaConsent';
 
 export const DEFAULT_META_PIXEL_ID = '1187799681576907';
 const GRAPH_VERSION = 'v21.0';
@@ -67,7 +68,7 @@ export function readMetaCapiConfig(): { pixelId: string; accessToken: string } |
 export function buildMetaPurchaseRequest(order: PaymentOrder): MetaPurchaseRequest | null {
   if (order.checkoutEnvironment !== 'production') return null;
   if (order.status !== 'Paid') return null;
-  if (order.marketingConsent !== true) return null;
+  if (!metaMarketingAllowed(order)) return null;
   if (typeof order.amount !== 'number' || !Number.isFinite(order.amount) || order.amount <= 0) return null;
   const currency = (order.currency || '').trim().toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) return null;

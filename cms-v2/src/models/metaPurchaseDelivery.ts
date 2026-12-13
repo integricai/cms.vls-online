@@ -5,12 +5,12 @@ export type MetaDeliveryClaim = { orderId: number; token: string; attempts: numb
 
 export async function claimMetaDelivery(orderId?: number): Promise<MetaDeliveryClaim | null> {
   const token = randomUUID();
-  // Expire even rows blocked by a permanently invalid payload/configuration.
+  // Blocked rows retain their actionable API error. Retry expiry retains its last failure too.
   await sql`
     UPDATE meta_purchase_deliveries
-    SET status = 'expired', last_error = 'Automatic delivery window elapsed; reconcile before replay',
+    SET status = 'expired', last_error = COALESCE(last_error, 'Automatic delivery window elapsed; reconcile before replay'),
         claim_token = NULL, claimed_until = NULL
-    WHERE status IN ('pending', 'retry', 'sending', 'blocked')
+    WHERE status IN ('pending', 'retry', 'sending')
       AND event_time <= NOW() - INTERVAL '47 hours'
       AND (claimed_until IS NULL OR claimed_until < NOW())
   `;
