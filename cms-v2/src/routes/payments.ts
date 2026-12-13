@@ -67,7 +67,12 @@ import {
 } from '../services/multiCourseAccess';
 import { resolveConfiguredComboZenlerCourseIds } from '../services/multiCourseStoryblokAllowlist';
 import { ComboBundlePriceError, priceComboAccessSelection, type ComboChargeLine } from '../services/comboBundlePrice';
-import { comboPaperPriceIds, conversionPagePath } from '../services/checkoutSource';
+import {
+  comboCheckoutTitle,
+  comboPaperPriceIds,
+  comboPlanLabel,
+  conversionPagePath,
+} from '../services/checkoutSource';
 import { examSessionForCoursePrice } from '../services/courseDisplayPricing';
 import { normalizeExamSession, sessionAccessEndsAt, sessionSaleLabel } from '../../shared/sessionAccess';
 import {
@@ -486,7 +491,7 @@ router.post('/checkout-quote', schoolAccountRateLimit, async (req: Request, res:
 
     return res.json({
       ok: true,
-      courseTitle: priced.course.name,
+      courseTitle: priced.title,
       planName: priced.optionType,
       listAmount: priced.listAmount,
       chargeAmount,
@@ -704,6 +709,8 @@ type CheckoutPricing = {
   localPresentment: { amount: number; currency: string } | null;
   /** The papers in a combo, each at the price that went into listAmount. Null for a single course. */
   comboLines: ComboChargeLine[] | null;
+  /** The name the student sees: the course, or the paper of a one-paper combo. */
+  title: string;
 };
 
 const PRICING_UNAVAILABLE = 'Pricing is temporarily unavailable. Please refresh the page and try again.';
@@ -868,7 +875,8 @@ async function priceCheckoutSelection(
     chargeCurrency = 'USD';
     discountPercent = comboQuote.discountPercent;
     comboLines = comboQuote.lines;
-    if (comboQuote.sessionTitle) optionType = comboQuote.sessionTitle;
+    // Without a sitting the combo price's own name (e.g. a Dec sitting) is wrong: show the papers' plans.
+    optionType = comboQuote.sessionTitle || comboPlanLabel(comboQuote.lines) || optionType;
     if (comboQuote.sessionMonth != null && comboQuote.sessionYear != null) {
       examSession = { month: comboQuote.sessionMonth, year: comboQuote.sessionYear };
     }
@@ -908,6 +916,7 @@ async function priceCheckoutSelection(
     clientIp,
     localPresentment,
     comboLines,
+    title: comboCheckoutTitle(comboLines) ?? course.name,
   };
 }
 
@@ -1047,7 +1056,7 @@ async function createGeoPriceCheckout(req: Request, res: Response, next: NextFun
     const legacyBook = listedBookIds.length === 0 ? bookAddons[0] ?? null : null;
 
     const workbookPurchase = readWorkbookPurchase(req.body);
-    const displayTitle = workbookPurchase?.title ?? course.name;
+    const displayTitle = workbookPurchase?.title ?? priced.title;
     const order = await createPaymentOrder({
       paymentOptionId: null,
       courseId: course.id,
@@ -1113,7 +1122,7 @@ async function createGeoPriceCheckout(req: Request, res: Response, next: NextFun
         coursePriceId: resolved.price.id,
         zenlerCourseId: course.zenlerCourseId,
         courseTitle: displayTitle,
-        paymentCardTitle: workbookPurchase ? workbookPurchase.title : `${course.name} — ${optionType}`,
+        paymentCardTitle: workbookPurchase ? workbookPurchase.title : `${priced.title} — ${optionType}`,
         amount: courseChargeAmount,
         currency: chargeCurrency,
         studentEmail: schoolPassword.email,
