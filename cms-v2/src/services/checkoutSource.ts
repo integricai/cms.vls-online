@@ -33,3 +33,22 @@ export function comboPaperPriceIds(lines: ComboChargeLine[] | null | undefined):
   }
   return Object.keys(map).length ? map : null;
 }
+
+/** A one-paper combo is sold as that paper: its name replaces the combo pack's. */
+export function comboCheckoutTitle(lines: ComboChargeLine[] | null | undefined): string | null {
+  if (lines?.length !== 1) return null;
+  return lines[0].courseName?.trim() || null;
+}
+
+/**
+ * The plan to show when a combo has no exam session: the papers' own plan, e.g. "Four Months Access".
+ * Papers on different plans list each one once. Null keeps the caller's label.
+ */
+export function comboPlanLabel(lines: ComboChargeLine[] | null | undefined): string | null {
+  const titles: string[] = [];
+  for (const line of lines ?? []) {
+    const title = line.planTitle?.trim();
+    if (title && !titles.includes(title)) titles.push(title);
+  }
+  return titles.length ? titles.join(' / ') : null;
+}
