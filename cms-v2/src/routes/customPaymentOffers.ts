@@ -112,6 +112,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
       courseId: course?.id ?? null,
       coursePriceId: null,
       customerId: customer.id,
+      countryCode: customer.countryCode,
       zenlerCourseId: course?.zenlerCourseId ?? '',
       courseTitle: paymentTitle,
       optionType,

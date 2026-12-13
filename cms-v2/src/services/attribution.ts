@@ -42,6 +42,7 @@ const CALLING_CODES: Record<string, string> = {
 };
 
 export type CheckoutAttribution = {
+  marketingConsent?: boolean | null;
   gclid: string | null;
   gbraid: string | null;
   wbraid: string | null;
@@ -178,6 +179,7 @@ export function parseCheckoutAttribution(
 
   return {
     gclid: sanitizeAttributionField(raw.gclid),
+    marketingConsent: typeof raw.marketingConsent === 'boolean' ? raw.marketingConsent : null,
     gbraid: sanitizeAttributionField(raw.gbraid),
     wbraid: sanitizeAttributionField(raw.wbraid),
     fbclid: sanitizeAttributionField(raw.fbclid),

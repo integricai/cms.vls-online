@@ -25,7 +25,7 @@ import { majorAmountFromStripeMinor } from '../stripeCheckout';
 import { courseAccessUrlForEnrollment } from '../schoolAccess';
 import { normalizeExamSession, sessionAccessEndsAt } from '../../../shared/sessionAccess';
 import { clearStudentPassword } from '../studentPassword';
-import { sendMetaPurchaseConversion } from '../metaConversions';
+import { deliverMetaPurchase } from '../metaPurchaseDelivery';
 import { ensureSaleRecordedForPaidOrder } from '../saleRecording';
 import { consumeRetakeCodeForOrder, releaseRetakeCodeForOrder } from '../retakeDiscount';
 import {
@@ -336,9 +336,9 @@ export async function fulfillPaidCheckout(event: CheckoutCompletedEvent): Promis
   }
 
   try {
-    await sendMetaPurchaseConversion(order);
+    await deliverMetaPurchase(order.id);
   } catch (err) {
-    console.error('[meta] purchase conversion failed', order.id, err instanceof Error ? err.message : err);
+    console.error('[meta] purchase delivery unavailable; queued for retry', order.id);
   }
 
   const email = paymentOrderPayerEmail(order);

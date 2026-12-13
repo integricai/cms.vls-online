@@ -16,6 +16,7 @@ import {
   type PaymentOrder,
 } from '../models/paymentOrder';
 import { discountPayUrl, generateDiscountToken, hashDiscountToken } from './discountPayLink';
+import { paymentMarketingContext, type PaymentMarketingContext } from './metaConsent';
 import { sendCustomPaymentOfferEmail } from './paymentEmails';
 import { getPaymentProvider } from './payments/registry';
 import { expireOpenStripeCheckoutSession, readStripeCheckoutSession } from './stripeCheckout';
@@ -95,6 +96,7 @@ async function retireUnpaidCheckout(order: PaymentOrder): Promise<'open' | 'paid
 async function openStripeSession(input: {
   previous: PaymentOrder;
   offer: CustomPaymentOffer;
+  marketingContext?: PaymentMarketingContext;
 }): Promise<{ orderId: number; checkoutId: string; checkoutUrl: string }> {
   const { course, accessDays } = await courseForOffer(input.offer);
   const paymentTitle = course ? course.name : input.previous.courseTitle;
@@ -110,7 +112,7 @@ async function openStripeSession(input: {
     optionType: course ? 'Custom / Resit offer' : 'Custom payment',
     studentName,
     studentEmail: input.offer.studentEmail,
-    countryCode: input.previous.countryCode,
+    ...paymentMarketingContext(input.previous, input.marketingContext),
     amount: input.offer.amount,
     currency: input.offer.currency || 'USD',
     durationDays: accessDays,
@@ -173,7 +175,7 @@ async function openStripeSession(input: {
  * The emailed link. Each click opens a new Stripe session.
  * A paid or refunded offer does not open another one.
  */
-export async function openCustomPaymentOfferLink(token: string): Promise<OpenCustomPaymentLinkResult> {
+export async function openCustomPaymentOfferLink(token: string, marketingContext?: PaymentMarketingContext): Promise<OpenCustomPaymentLinkResult> {
   const raw = token.trim();
   if (!/^[A-Za-z0-9_-]{32,128}$/.test(raw)) return closedLink('invalid', INVALID);
 
@@ -198,7 +200,7 @@ export async function openCustomPaymentOfferLink(token: string): Promise<OpenCus
   }
 
   try {
-    const opened = await openStripeSession({ previous, offer });
+    const opened = await openStripeSession({ previous, offer, marketingContext });
     return { status: 'valid', message: '', checkoutUrl: opened.checkoutUrl };
   } catch (err) {
     if (err instanceof CustomPaymentOfferError && (err.message === ALREADY_PAID || err.message === REFUNDED)) {

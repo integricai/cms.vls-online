@@ -3,6 +3,10 @@
   "regions": ["lhr1"],
   "crons": [
     {
+      "path": "/api/cron/meta-purchases",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/google-ads-conversions",
       "schedule": "*/5 * * * *"
     },

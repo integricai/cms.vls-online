@@ -6,8 +6,26 @@ import { expireDueSessionEnrollments } from '../services/sessionAccessExpiry';
 import { runCheckoutFollowups } from '../services/checkoutFollowups';
 import { runUrlHealthCheck } from '../services/urlHealthCheck';
 import { runWebinarEmails } from '../services/webinarService';
+import { deliverDueMetaPurchases } from '../services/metaPurchaseDelivery';
 
 const router = Router();
+
+router.get('/meta-purchases', handleMetaPurchases);
+router.post('/meta-purchases', handleMetaPurchases);
+
+async function handleMetaPurchases(req: Request, res: Response): Promise<void> {
+  if (!cronAuthorized(req)) {
+    res.status(401).json({ ok: false, error: 'Unauthorized' });
+    return;
+  }
+  try {
+    const result = await deliverDueMetaPurchases();
+    res.status(result.failed ? 502 : 200).json({ ok: result.failed === 0, data: result });
+  } catch {
+    console.error('[meta] purchase worker unavailable');
+    res.status(500).json({ ok: false, error: 'Meta purchase worker unavailable' });
+  }
+}
 
 function cronAuthorized(req: Request): boolean {
   const secret = process.env.CRON_SECRET?.trim();
