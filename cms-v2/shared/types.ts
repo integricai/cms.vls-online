@@ -667,6 +667,12 @@ export interface SaleListItem extends Sale {
   bookNames: string[];
   /** Names of the upsell courses bought with this course. */
   upsellCourseNames: string[];
+  /** Courses picked on a combo page, in the order the student picked them. Empty for a single course. */
+  comboCourseNames: string[];
+  /** Site page the checkout started from. Null for sales before it was recorded. */
+  conversionPagePath: string | null;
+  /** That page's name from the Sitemap screen (tracking name), or its path when it has none. */
+  conversionPage: string | null;
   /** Course price and add-on prices charged on this payment. Empty when the payment is a single price. */
   checkoutLines: Array<{ kind: 'course' | 'book' | 'upsell'; name: string; amount: number }>;
 }

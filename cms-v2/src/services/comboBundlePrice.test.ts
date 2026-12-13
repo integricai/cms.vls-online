@@ -266,15 +266,15 @@ run('paper list amounts add up to the quoted list total', () => {
 run('each selected course is listed at the price that went into the total', () => {
   const quote = quoteComboCharge([
     [
-      plan({ amount: 149, sessionTitle: 'Six Months Access', zenlerCourseId: '157180', courseName: ' CIMA BA2 ', isDefault: true }),
+      plan({ amount: 149, sessionTitle: 'Six Months Access', coursePriceId: 11, zenlerCourseId: '157180', courseName: ' CIMA BA2 ', isDefault: true }),
       plan({ amount: 200, sessionTitle: '1 Year Access', zenlerCourseId: '157180', courseName: ' CIMA BA2 ', isDefault: false }),
     ],
     // Evendeals lowers effectiveAmount. The line still shows the catalogue price.
     [plan({ amount: 149, effectiveAmount: 75, sessionTitle: 'Six Months Access', zenlerCourseId: '137233', courseName: 'CIMA BA3' })],
   ], null);
   assert.deepStrictEqual(quote.lines, [
-    { zenlerCourseId: '157180', courseName: 'CIMA BA2', planTitle: 'Six Months Access', listAmountUsd: 149 },
-    { zenlerCourseId: '137233', courseName: 'CIMA BA3', planTitle: 'Six Months Access', listAmountUsd: 149 },
+    { zenlerCourseId: '157180', courseName: 'CIMA BA2', planTitle: 'Six Months Access', listAmountUsd: 149, coursePriceId: 11 },
+    { zenlerCourseId: '137233', courseName: 'CIMA BA3', planTitle: 'Six Months Access', listAmountUsd: 149, coursePriceId: null },
   ]);
   assert.strictEqual(quote.lines.reduce((sum, line) => sum + line.listAmountUsd, 0), quote.listAmountUsd);
   assert.strictEqual(quote.chargeAmountUsd, 193.7);

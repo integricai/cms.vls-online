@@ -20,6 +20,10 @@ export interface PaymentOrder {
   upsellZenlerCourseIds?: string[];
   /** Books ticked on checkout C, bought with the course. */
   bookIds?: number[];
+  /** Price picked for each combo paper, by Zenler course id. Empty for older orders and single courses. */
+  comboPaperPriceIds?: Record<string, number>;
+  /** Site page the checkout started from, e.g. /courses/acca-courses-combo-pack. */
+  checkoutPagePath?: string | null;
   courseTitle: string;
   /** interactive_workbook when the buyer purchased a workbook, not the notes course behind it. */
   productKind?: string | null;
@@ -91,6 +95,8 @@ interface DbRow {
   access_zenler_course_ids: string[] | null;
   upsell_zenler_course_ids?: string[] | null;
   book_ids?: number[] | null;
+  combo_paper_price_ids?: unknown;
+  checkout_page_path?: string | null;
   course_title: string;
   product_kind?: string | null;
   product_path?: string | null;
@@ -162,6 +168,8 @@ function rowToOrder(row: DbRow): PaymentOrder {
     accessZenlerCourseIds: row.access_zenler_course_ids ?? [],
     upsellZenlerCourseIds: row.upsell_zenler_course_ids ?? [],
     bookIds: bookIdList(row.book_ids),
+    comboPaperPriceIds: comboPaperPriceIdMap(row.combo_paper_price_ids),
+    checkoutPagePath: row.checkout_page_path ?? null,
     courseTitle: row.course_title,
     productKind: row.product_kind ?? null,
     productPath: row.product_path ?? null,
@@ -285,6 +293,43 @@ export async function createPaymentOrder(data: {
     await recordPaymentOrderExperiments(order.id, attr.experiments);
   }
   return order;
+}
+
+/** Keeps only numeric Zenler ids mapped to positive price ids. */
+export function comboPaperPriceIdMap(value: unknown): Record<string, number> {
+  let raw = value;
+  if (typeof raw === 'string') {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      return {};
+    }
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const map: Record<string, number> = {};
+  for (const [key, priceId] of Object.entries(raw as Record<string, unknown>)) {
+    const zenlerCourseId = key.trim();
+    const id = Number(priceId);
+    if (/^\d+$/.test(zenlerCourseId) && Number.isInteger(id) && id > 0) map[zenlerCourseId] = id;
+  }
+  return map;
+}
+
+/** Where the checkout started and which price each combo paper was sold on. */
+export async function savePaymentOrderCheckoutSource(orderId: number, data: {
+  checkoutPagePath: string | null;
+  comboPaperPriceIds: Record<string, number> | null;
+}): Promise<void> {
+  const path = data.checkoutPagePath?.trim() || null;
+  const prices = comboPaperPriceIdMap(data.comboPaperPriceIds);
+  const pricesJson = Object.keys(prices).length ? JSON.stringify(prices) : null;
+  if (!path && !pricesJson) return;
+  await sql`
+    UPDATE payment_orders
+    SET checkout_page_path = ${path},
+        combo_paper_price_ids = ${pricesJson}::jsonb
+    WHERE id = ${orderId}
+  `;
 }
 
 /** Courses ticked on checkout C. Fulfilment enrols these with the purchased course. */

@@ -60,6 +60,38 @@ run('keeps the order plan for a sitting combo', () => {
   }), undefined);
 });
 
+run('never enrols a sitting combo paper on the combo shell plan', () => {
+  assert.strictEqual(zenlerPlanIdForAccessCourse({
+    zenlerCourseId: '12926',
+    primaryZenlerCourseId: '165390',
+    hasExamSession: true,
+    bundlePlanId: 219365,
+    ownPlanId: 501,
+  }), undefined);
+});
+
+run('enrols a sitting combo paper on the plan of the price the student picked', () => {
+  assert.strictEqual(zenlerPlanIdForAccessCourse({
+    zenlerCourseId: '12926',
+    primaryZenlerCourseId: '165390',
+    hasExamSession: true,
+    bundlePlanId: 219365,
+    ownPlanId: 501,
+    paperPlanId: 218719,
+  }), 218719);
+});
+
+run('keeps the combo shell plan for the shell course itself', () => {
+  assert.strictEqual(zenlerPlanIdForAccessCourse({
+    zenlerCourseId: '165390',
+    primaryZenlerCourseId: '165390',
+    hasExamSession: true,
+    bundlePlanId: 219365,
+    ownPlanId: 501,
+    paperPlanId: 218719,
+  }), 219365);
+});
+
 run('enrols an upsell on its own plan', () => {
   assert.strictEqual(zenlerPlanIdForAccessCourse({
     zenlerCourseId: '555',

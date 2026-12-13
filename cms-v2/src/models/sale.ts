@@ -67,6 +67,9 @@ interface SaleListDbRow extends SaleDbRow {
   bought_upsell_course: boolean | null;
   checkout_lines: unknown;
   upsell_course_names: string[] | string | null;
+  combo_course_names?: string[] | string | null;
+  checkout_page_path?: string | null;
+  conversion_page_name?: string | null;
 }
 
 let saleCategoryReady: Promise<void> | null = null;
@@ -201,6 +204,9 @@ function rowToSaleListItem(row: SaleListDbRow): SaleListItem {
       ? checkoutLineNames(row.checkout_lines, 'upsell')
       : textList(row.upsell_course_names),
     checkoutLines: checkoutLineList(row.checkout_lines),
+    comboCourseNames: textList(row.combo_course_names ?? null),
+    conversionPagePath: row.checkout_page_path?.trim() || null,
+    conversionPage: row.conversion_page_name?.trim() || row.checkout_page_path?.trim() || null,
   };
 }
 
@@ -299,7 +305,24 @@ export async function getSaleListItemById(id: number): Promise<SaleListItem | nu
           JOIN courses AS extra ON extra.zenler_course_id = picked.zenler_id
           GROUP BY extra.name
         ) AS named
-      ), ARRAY[]::text[]) AS upsell_course_names
+      ), ARRAY[]::text[]) AS upsell_course_names,
+      COALESCE((
+        SELECT array_agg(named.name ORDER BY named.ord)
+        FROM (
+          SELECT paper.name, MIN(picked.ord) AS ord
+          FROM unnest(po.access_zenler_course_ids) WITH ORDINALITY AS picked(zenler_id, ord)
+          JOIN courses AS paper ON paper.zenler_course_id = picked.zenler_id
+          GROUP BY paper.name
+        ) AS named
+      ), ARRAY[]::text[]) AS combo_course_names,
+      po.checkout_page_path,
+      (
+        SELECT COALESCE(NULLIF(btrim(page.tracking_name), ''), NULLIF(btrim(page.title), ''))
+        FROM site_urls AS page
+        WHERE page.path = po.checkout_page_path
+        ORDER BY page.is_enabled DESC, page.id
+        LIMIT 1
+      ) AS conversion_page_name
     FROM sales s
     LEFT JOIN courses c ON c.id = s.course_id
     LEFT JOIN custom_payment_offers o ON o.payment_order_id = s.payment_order_id
@@ -440,7 +463,24 @@ export async function listSales(filters: ListSalesFilters = {}): Promise<SaleLis
           JOIN courses AS extra ON extra.zenler_course_id = picked.zenler_id
           GROUP BY extra.name
         ) AS named
-      ), ARRAY[]::text[]) AS upsell_course_names
+      ), ARRAY[]::text[]) AS upsell_course_names,
+      COALESCE((
+        SELECT array_agg(named.name ORDER BY named.ord)
+        FROM (
+          SELECT paper.name, MIN(picked.ord) AS ord
+          FROM unnest(po.access_zenler_course_ids) WITH ORDINALITY AS picked(zenler_id, ord)
+          JOIN courses AS paper ON paper.zenler_course_id = picked.zenler_id
+          GROUP BY paper.name
+        ) AS named
+      ), ARRAY[]::text[]) AS combo_course_names,
+      po.checkout_page_path,
+      (
+        SELECT COALESCE(NULLIF(btrim(page.tracking_name), ''), NULLIF(btrim(page.title), ''))
+        FROM site_urls AS page
+        WHERE page.path = po.checkout_page_path
+        ORDER BY page.is_enabled DESC, page.id
+        LIMIT 1
+      ) AS conversion_page_name
     FROM sales s
     LEFT JOIN courses c ON c.id = s.course_id
     LEFT JOIN custom_payment_offers o ON o.payment_order_id = s.payment_order_id
