@@ -183,13 +183,18 @@ export async function runWebinarEmails(): Promise<WebinarEmailRunResult> {
 }
 
 /** "Email everyone…" in the Vault. Sends one email per registrant. */
-export async function emailAllRegistrants(webinar: WebinarAdmin, subject: string, body: string): Promise<{ sent: number; failed: number }> {
+export async function emailAllRegistrants(
+  webinar: WebinarAdmin,
+  subject: string,
+  body: string,
+  options: { includeJoinLink?: boolean } = {},
+): Promise<{ sent: number; failed: number }> {
   const people = await allRegistrationEmails(webinar.id);
   let sent = 0;
   let failed = 0;
   await inPool(people, async (reg) => {
     try {
-      await sendWebinarEmail(reg.email, customMessage(webinar, reg.firstName, subject, body, reg.timeZone));
+      await sendWebinarEmail(reg.email, customMessage(webinar, reg.firstName, subject, body, reg.timeZone, options));
       sent += 1;
     } catch (err) {
       failed += 1;
