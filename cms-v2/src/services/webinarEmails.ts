@@ -140,7 +140,7 @@ export function confirmationMessage(webinar: WebinarAdmin, firstName: string | n
   const when = webinarWhenText(webinar, timeZone);
   const links = webinarLinks(webinar);
   const join = joinBlock(webinar);
-  const subject = `You're registered: ${webinar.title}`;
+  const subject = 'Confirm your registration!';
   const html = renderBrandedEmail({
     title: "You're registered",
     preheader: `${webinar.title}, ${when}`,
