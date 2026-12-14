@@ -83,12 +83,49 @@ function hostText(webinar: WebinarAdmin): string {
   return webinar.hostName ? webinar.hostName : 'a VLS tutor';
 }
 
-function joinBlock(webinar: WebinarAdmin): { html: string; text: string } {
-  if (webinar.joiningUrl) {
+/** True for a platform sign-up page, e.g. https://us02web.zoom.us/meeting/register/… */
+export function isRegistrationLink(url: string | null | undefined): boolean {
+  return /\/register\//i.test(String(url ?? ''));
+}
+
+/** A highlighted panel, so the Zoom step stands out from the rest of the email. */
+function callout(heading: string, bodyHtml: string): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px;border:2px solid #f59e0b;background-color:#fffbeb;border-radius:8px;">
+    <tr><td style="padding:18px 20px 4px;">
+      <p style="margin:0 0 10px;font-family:${COLOURS.font};font-size:16px;font-weight:700;color:#92400e;">${esc(heading)}</p>
+      ${bodyHtml}
+    </td></tr>
+  </table>`;
+}
+
+/**
+ * The joining step, taken from the webinar record so nobody has to paste the
+ * link by hand. A Zoom registration link gets "register on Zoom" wording,
+ * because students must sign up there as well to get their own joining link.
+ */
+export function joinBlock(webinar: Pick<WebinarAdmin, 'joiningUrl' | 'platform'>): { html: string; text: string } {
+  const url = webinar.joiningUrl;
+  const platform = webinar.platform || 'Zoom';
+  if (url && isRegistrationLink(url)) {
+    const intro = `You must also register on ${platform}. It only takes a minute, and ${platform} then emails you your own joining link. Without it you may not be able to get into the session.`;
     return {
-      html: button(webinar.joiningUrl, `Join on ${webinar.platform}`)
-        + p(`Or copy this link: <a href="${esc(webinar.joiningUrl)}" style="color:${COLOURS.blue};">${esc(webinar.joiningUrl)}</a>`),
-      text: `Join on ${webinar.platform}: ${webinar.joiningUrl}`,
+      html: callout(
+        `Important: register on ${platform} too`,
+        p(esc(intro))
+          + button(url, `Register on ${platform}`)
+          + p(`Or copy this link: <a href="${esc(url)}" style="color:${COLOURS.blue};word-break:break-all;">${esc(url)}</a>`),
+      ),
+      text: [`IMPORTANT: REGISTER ON ${platform.toUpperCase()} TOO`, intro, `Register on ${platform}: ${url}`].join('\n'),
+    };
+  }
+  if (url) {
+    return {
+      html: callout(
+        `Your ${platform} joining link`,
+        button(url, `Join on ${platform}`)
+          + p(`Or copy this link: <a href="${esc(url)}" style="color:${COLOURS.blue};word-break:break-all;">${esc(url)}</a>`),
+      ),
+      text: `Join on ${platform}: ${url}`,
     };
   }
   return {
@@ -197,18 +234,33 @@ export function recordingMessage(webinar: WebinarAdmin, firstName: string | null
 }
 
 /** A message the team writes in the Vault. Blank lines start new paragraphs. */
-export function customMessage(webinar: WebinarAdmin, firstName: string | null, subject: string, body: string, timeZone?: string | null): Message {
+export function customMessage(
+  webinar: WebinarAdmin,
+  firstName: string | null,
+  subject: string,
+  body: string,
+  timeZone?: string | null,
+  options: { includeJoinLink?: boolean } = {},
+): Message {
   const paragraphs = body.split(/\r?\n\s*\r?\n/).map(s => s.trim()).filter(Boolean);
+  // The link comes from the webinar record, never from the typed message.
+  const join = options.includeJoinLink !== false && webinar.joiningUrl ? joinBlock(webinar) : null;
   const html = renderBrandedEmail({
     title: subject,
     preheader: webinar.title,
     bodyHtml: [
       p(esc(greeting(firstName))),
       ...paragraphs.map(par => p(esc(par).replace(/\r?\n/g, '<br>'))),
+      join ? join.html : '',
       detailBox([['Webinar', webinar.title], ...whenRows(webinar, timeZone)]),
     ].join(''),
   });
-  const text = [greeting(firstName), '', ...paragraphs.flatMap(par => [par, '']), `Webinar: ${webinar.title}`, `When: ${webinarWhenText(webinar, timeZone)}`, `Other times: ${webinarOtherTimesText(webinar, timeZone)}`, '', 'VLS Online'].join('\n');
+  const text = [
+    greeting(firstName), '',
+    ...paragraphs.flatMap(par => [par, '']),
+    ...(join ? [join.text, ''] : []),
+    `Webinar: ${webinar.title}`, `When: ${webinarWhenText(webinar, timeZone)}`, `Other times: ${webinarOtherTimesText(webinar, timeZone)}`, '', 'VLS Online',
+  ].join('\n');
   return { subject, text, html };
 }
 

@@ -240,7 +240,9 @@ router.post('/:id/email', async (req, res) => {
     const message = String(req.body?.message ?? '').trim().slice(0, 10_000);
     if (!subject) throw new Error('Subject is required');
     if (!message) throw new Error('Message is required');
-    const result = await emailAllRegistrants(webinar, subject, message);
+    // The joining link is added from the webinar record unless the team turns it off.
+    const includeJoinLink = req.body?.includeJoinLink !== false;
+    const result = await emailAllRegistrants(webinar, subject, message, { includeJoinLink });
     return res.json({ ok: true, data: result });
   } catch (err) {
     return fail(res, err, 'Unable to send the emails');

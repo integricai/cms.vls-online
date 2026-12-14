@@ -390,9 +390,16 @@ export default function WebinarEditTab({ id, open }: { id: number | null; open: 
                   </select>
                 </label>
                 <label className="block">
-                  <Label hint="(emailed only, never shown on the page)">Joining link</Label>
-                  <input className={inputClass} value={form.joiningUrl ?? ''} onChange={e => set('joiningUrl', e.target.value)} placeholder="https://zoom.us/j/…" />
+                  <Label hint="(emailed only, never shown on the page)">{form.platform} registration or joining link</Label>
+                  <input className={inputClass} value={form.joiningUrl ?? ''} onChange={e => set('joiningUrl', e.target.value)} placeholder="https://zoom.us/meeting/register/…" />
                 </label>
+              </div>
+              <div className="rounded-lg border-2 border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">
+                <span className="font-semibold">Students must register on {form.platform} too.</span>{' '}
+                Paste the {form.platform} registration link here once. The confirmation, both reminders and every "Email everyone" message add it for you as a highlighted "Register on {form.platform}" button.
+                {form.joiningUrl && !/\/register\//i.test(form.joiningUrl) ? (
+                  <span className="mt-1 block">This looks like a direct joining link, not a registration link. Emails will say "Join on {form.platform}" instead.</span>
+                ) : null}
               </div>
               <label className="block">
                 <Label hint='(add after the session to list it under "Watch on demand")'>Recording link</Label>
@@ -435,7 +442,7 @@ export default function WebinarEditTab({ id, open }: { id: number | null; open: 
               </label>
             </div>
             <div className="mt-4 space-y-2.5">
-              <Check checked={form.sendConfirmation} onChange={v => set('sendConfirmation', v)} label="Send a confirmation email with the joining link" />
+              <Check checked={form.sendConfirmation} onChange={v => set('sendConfirmation', v)} label="Send a confirmation email with the registration / joining link" />
               <Check checked={form.reminder24h} onChange={v => set('reminder24h', v)} label="Send a reminder 24 hours before" />
               <Check checked={form.reminder1h} onChange={v => set('reminder1h', v)} label="Send a reminder 1 hour before" />
               <Check checked={form.emailRecording} onChange={v => set('emailRecording', v)} label="Email the recording when it is added" />

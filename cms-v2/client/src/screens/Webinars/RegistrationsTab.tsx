@@ -374,7 +374,10 @@ function EmailModal({
 }) {
   const [subject, setSubject] = useState(`About "${webinar.title}"`);
   const [message, setMessage] = useState('');
+  const [includeJoinLink, setIncludeJoinLink] = useState(Boolean(webinar.joiningUrl));
   const [busy, setBusy] = useState(false);
+  const platform = webinar.platform || 'Zoom';
+  const isRegistration = /\/register\//i.test(webinar.joiningUrl ?? '');
   const [error, setError] = useState<string | null>(null);
 
   async function send() {
@@ -382,7 +385,7 @@ function EmailModal({
     setBusy(true);
     setError(null);
     try {
-      const result = await api.post<{ sent: number; failed: number }>(`/webinars/${webinar.id}/email`, { subject, message });
+      const result = await api.post<{ sent: number; failed: number }>(`/webinars/${webinar.id}/email`, { subject, message, includeJoinLink });
       onSent(`Email sent to ${result.sent} ${result.sent === 1 ? 'person' : 'people'}${result.failed ? `. ${result.failed} failed.` : '.'}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to send');
@@ -405,6 +408,24 @@ function EmailModal({
           <Label>Message</Label>
           <textarea className={inputClass} rows={7} value={message} onChange={e => setMessage(e.target.value)} />
         </label>
+        {webinar.joiningUrl ? (
+          <div className="rounded-lg border-2 border-amber-400 bg-amber-50 p-4">
+            <label className="flex items-start gap-2.5">
+              <input type="checkbox" className="mt-1" checked={includeJoinLink} onChange={e => setIncludeJoinLink(e.target.checked)} />
+              <span className="text-sm text-slate-800">
+                <span className="font-semibold">
+                  {isRegistration ? `Add the ${platform} registration link` : `Add the ${platform} joining link`}
+                </span>{' '}
+                (recommended). It goes under your message as a highlighted button, taken from the webinar, so there is no need to paste it.
+                <span className="mt-1 block break-all font-mono text-xs text-slate-600">{webinar.joiningUrl}</span>
+              </span>
+            </label>
+          </div>
+        ) : (
+          <div className="rounded-lg border-2 border-amber-400 bg-amber-50 p-4 text-sm text-amber-900">
+            This webinar has no {platform} link yet, so none will be added. Add it under <span className="font-semibold">Joining and recording</span> on the Create / Edit tab first.
+          </div>
+        )}
         <div className="flex justify-end gap-2">
           <button type="button" className={buttonSecondary} onClick={onClose}>
             Cancel

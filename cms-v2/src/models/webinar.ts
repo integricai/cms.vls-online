@@ -490,14 +490,24 @@ function rowToRegistration(row: RegistrationRow): WebinarRegistrationRow {
   };
 }
 
-/** A registrant counts as a student when they have bought a course or are linked to one in Zenler. */
+/**
+ * A registrant counts as a current student when their email is already in the
+ * Students table (customers) as a real student: synced from Zenler, a Stripe
+ * buyer or added by hand. People whose only record came from a webinar or
+ * newsletter sign-up are new leads, unless they have since bought or enrolled.
+ */
 const IS_STUDENT_SQL = `(
-  r.customer_id IS NOT NULL AND (
-    EXISTS (
-      SELECT 1 FROM sales s JOIN payment_orders po ON po.id = s.payment_order_id
-      WHERE s.customer_id = r.customer_id AND po.status = 'Paid'
-    )
-    OR EXISTS (SELECT 1 FROM customer_course_status ccs WHERE ccs.customer_id = r.customer_id)
+  EXISTS (
+    SELECT 1 FROM customers c
+    WHERE LOWER(c.email) = LOWER(r.email)
+      AND (
+        COALESCE(c.source, '') NOT IN ('webinar', 'newsletter')
+        OR EXISTS (
+          SELECT 1 FROM sales s JOIN payment_orders po ON po.id = s.payment_order_id
+          WHERE s.customer_id = c.id AND po.status = 'Paid'
+        )
+        OR EXISTS (SELECT 1 FROM customer_course_status ccs WHERE ccs.customer_id = c.id)
+      )
   )
 )`;
 
