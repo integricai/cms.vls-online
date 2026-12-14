@@ -1,6 +1,6 @@
 import type { BookRecord } from '../../shared/types';
 import type { PaymentMarketingContext } from './metaConsent';
-import { resolveCheckoutEnvironment } from './attribution';
+import { resolveCheckoutEnvironment, type CheckoutAttribution } from './attribution';
 import { resolveCheckoutReturnUrl } from './checkoutSiteUrl';
 import {
   STRIPE_BOOK_ORDER_SUMMARY_IMAGE_URL,
@@ -28,7 +28,11 @@ function bookCancelPath(returnUrl: string): string {
 
 export async function createBookCheckoutUrl(
   bookId: number,
-  input: { returnTo?: string; origin?: string | null; referer?: string | null } & PaymentMarketingContext,
+  input: {
+    returnTo?: string; origin?: string | null; referer?: string | null;
+    /** Browser IDs, user agent and IP forwarded by the website, for Meta matching. */
+    attribution?: CheckoutAttribution | null;
+  } & PaymentMarketingContext,
 ): Promise<string | null> {
   const { getBook } = await import('../models/book');
   const book = await getBook(bookId);
@@ -53,6 +57,7 @@ export async function createBookCheckoutUrl(
     studentEmail: null,
     countryCode: input.countryCode,
     marketingConsent: input.marketingConsent,
+    attribution: input.attribution ?? null,
     amount,
     currency,
     environment,
