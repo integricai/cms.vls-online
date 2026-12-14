@@ -57,6 +57,8 @@ import qualificationOfferRulesRouter from './routes/qualificationOfferRules';
 import { listPublicBooks } from './models/book';
 import { getBppBookDiscountPercent } from './services/bppBookDiscount';
 import { createBookCheckoutUrl } from './services/bookCheckout';
+import { parseCheckoutAttribution, type CheckoutAttribution } from './services/attribution';
+import { resolveCheckoutReturnUrl } from './services/checkoutSiteUrl';
 import { proxySecretMatches } from './services/proxySecret';
 import { mapActiveCoursesForFinder } from './services/courseFinderPublish';
 
@@ -94,6 +96,12 @@ app.use(express.json({
 }));
 
 // ── Routes ────────────────────────────────────────────────────────
+
+// The API host has nothing for search engines; crawling it only creates junk checkouts.
+app.get('/robots.txt', (_req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.type('text/plain').send('User-agent: *\nDisallow: /\n');
+});
 
 app.get('/health', (_req, res) => {
   res.json({ ok: true, data: { status: 'ok', ts: new Date().toISOString() } });
@@ -314,20 +322,28 @@ app.get('/api/publish-bpp-books', async (_req, res, next) => {
   }
 });
 
-app.get('/api/bpp-books/:id/checkout', async (req, res) => {
+/**
+ * Book checkouts are started only by the website (it sends the proxy secret).
+ * Anyone else opening the link, such as a crawler, goes back to the books page
+ * and no order or Stripe session is created.
+ */
+async function startBookCheckout(
+  req: express.Request,
+  res: express.Response,
+  input: { returnTo: string; marketingConsent: boolean | null; attribution: CheckoutAttribution | null },
+) {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
     return res.status(400).type('text/plain').send('Invalid book');
   }
   try {
     const url = await createBookCheckoutUrl(id, {
-      returnTo: typeof req.query.return === 'string' ? req.query.return : '',
+      returnTo: input.returnTo,
       origin: req.get('origin'),
       referer: req.get('referer'),
       countryCode: detectCountryFromRequest(req).countryCode,
-      marketingConsent: proxySecretMatches(req.get('x-vls-proxy-secret'))
-        ? req.get('x-vls-marketing-consent') === 'true' ? true : req.get('x-vls-marketing-consent') === 'false' ? false : null
-        : null,
+      marketingConsent: input.marketingConsent,
+      attribution: input.attribution,
     });
     if (!url) return res.status(404).type('text/plain').send('This book is not available to buy.');
     return res.redirect(url);
@@ -335,6 +351,52 @@ app.get('/api/bpp-books/:id/checkout', async (req, res) => {
     console.error('[bpp-books-checkout]', err);
     return res.status(502).type('text/plain').send('Checkout could not be started. Please try again.');
   }
+}
+
+function parseConsentValue(value: unknown): boolean | null {
+  if (value === true || value === 'true') return true;
+  if (value === false || value === 'false') return false;
+  return null;
+}
+
+/** Browser IDs for Meta matching; dropped when the buyer declined marketing. */
+function bookCheckoutAttribution(req: express.Request, body: Record<string, unknown>, consent: boolean | null) {
+  const attribution = parseCheckoutAttribution(body, { clientIp: detectClientIpFromRequest(req) });
+  if (consent === false) {
+    attribution.fbp = null;
+    attribution.fbc = null;
+    attribution.fbclid = null;
+  }
+  return attribution;
+}
+
+app.get('/api/bpp-books/:id/checkout', async (req, res) => {
+  const returnTo = typeof req.query.return === 'string' ? req.query.return : '';
+  if (!proxySecretMatches(req.get('x-vls-proxy-secret'))) {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    return res.redirect(303, resolveCheckoutReturnUrl(returnTo));
+  }
+  // Older website builds call this with GET; kept until they are gone.
+  return startBookCheckout(req, res, {
+    returnTo,
+    marketingConsent: parseConsentValue(req.get('x-vls-marketing-consent')),
+    attribution: null,
+  });
+});
+
+app.post('/api/bpp-books/:id/checkout', async (req, res) => {
+  if (!proxySecretMatches(req.get('x-vls-proxy-secret'))) {
+    return res.status(403).type('text/plain').send('Forbidden');
+  }
+  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+    ? req.body as Record<string, unknown>
+    : {};
+  const marketingConsent = parseConsentValue(body.marketingConsent);
+  return startBookCheckout(req, res, {
+    returnTo: typeof body.returnTo === 'string' ? body.returnTo : '',
+    marketingConsent,
+    attribution: bookCheckoutAttribution(req, body, marketingConsent),
+  });
 });
 
 app.options('/api/publish-testimonials-components', (_req, res) => {
