@@ -13,12 +13,12 @@ function run(name: string, fn: () => void): void {
 
 console.log('vault session tests');
 
-run('localhost cookie stays on this host and lasts a day', () => {
+run('localhost cookie stays on this host and lasts 72 hours', () => {
   const cookie = buildSessionCookie('abc.def', 'localhost:3001');
   assert.ok(cookie.startsWith(`${VAULT_SESSION_COOKIE}=abc.def`));
   assert.ok(cookie.includes('HttpOnly'));
   assert.ok(cookie.includes('SameSite=Lax'));
-  assert.ok(cookie.includes('Max-Age=86400'));
+  assert.ok(cookie.includes('Max-Age=259200'));
   assert.ok(!cookie.includes('Secure'));
   assert.ok(!cookie.includes('Domain='));
 });

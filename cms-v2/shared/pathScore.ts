@@ -3,7 +3,9 @@ import { trackingLookupPath } from './pageTracking';
 export const SESSION_PAGE_LIMIT = 30;
 export const PATH_SESSION_PAGE_SIZES = [20, 50, 100, 200] as const;
 export const PATH_SESSION_PAGE_SIZE = 20;
-export const PATH_SCORE_LIMIT = 100;
+/** Most pages the report returns. The Vault filters and pages through them in the browser. */
+export const PATH_SCORE_LIMIT = 1000;
+export const PATH_SCORE_PAGE_SIZE = 20;
 
 export type PathSessionPageSize = (typeof PATH_SESSION_PAGE_SIZES)[number];
 
@@ -113,6 +115,52 @@ export type PathSessionRow = {
 };
 
 export type PathPageScore = PageScoreDraft & { label: string };
+
+export const SINGLE_PAGES_SECTION = 'single';
+
+/** '/courses/acca-tx' is in 'courses'. A top-level page such as '/about-acca' has no section. */
+export function pathSection(path: string): string {
+  const parts = (trackingLookupPath(path) || path).split('/').filter(Boolean);
+  return parts.length > 1 ? parts[0] : SINGLE_PAGES_SECTION;
+}
+
+export type PathScoreBand = 'all' | 'low' | 'medium' | 'high';
+export type PathSalesFilter = 'all' | 'paid' | 'unpaid';
+
+export function scoreBand(score: number): Exclude<PathScoreBand, 'all'> {
+  if (score >= 80) return 'high';
+  if (score >= 50) return 'medium';
+  return 'low';
+}
+
+export type PathScoreFilters = {
+  text: string;
+  section: string;
+  band: PathScoreBand;
+  sales: PathSalesFilter;
+};
+
+export const NO_SCORE_FILTERS: PathScoreFilters = { text: '', section: 'all', band: 'all', sales: 'all' };
+
+/** Every typed word has to appear in the page name or the URL. A pasted full URL is matched on its path. */
+export function filterPageScores(rows: PathPageScore[], filters: PathScoreFilters): PathPageScore[] {
+  const words = filters.text
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\/[^/\s]+/, '')
+    .replace(/[?#]\S*/, '')
+    .split(/\s+/)
+    .map(word => word.replace(/\/+$/, ''))
+    .filter(Boolean);
+  return rows.filter(row => {
+    if (filters.section !== 'all' && pathSection(row.path) !== filters.section) return false;
+    if (filters.band !== 'all' && scoreBand(row.score) !== filters.band) return false;
+    if (filters.sales === 'paid' && row.conversions === 0) return false;
+    if (filters.sales === 'unpaid' && row.conversions > 0) return false;
+    const haystack = `${row.label} ${row.path}`.toLowerCase();
+    return words.every(word => haystack.includes(word));
+  });
+}
 
 export type PathReport = {
   range: string;

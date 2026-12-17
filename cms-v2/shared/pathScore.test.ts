@@ -2,9 +2,12 @@ import assert from 'assert';
 import {
   cleanPathFilter,
   dwellSeconds,
+  filterPageScores,
   formatDwell,
   isPaymentSuccessPath,
+  NO_SCORE_FILTERS,
   pageScore,
+  pathSection,
   pathSessionPageSize,
   scoreSessionPages,
 } from './pathScore';
@@ -71,6 +74,30 @@ run('session page size stays on the allowed list', () => {
   assert.strictEqual(cleanPathFilter('/acca'), '/acca');
   assert.strictEqual(cleanPathFilter('acca'), null);
   assert.strictEqual(cleanPathFilter('//evil'), null);
+});
+
+run('page scores filter by name, URL, section, score and sales', () => {
+  const row = (path: string, label: string, score: number, conversions: number) => (
+    { path, label, score, conversions, sessions: 10, dropoffs: 5 }
+  );
+  const rows = [
+    row('/about-acca', 'vls:[about-acca]', 4, 25),
+    row('/courses/acca-tx-uk-taxation', 'UK Taxation', 55, 0),
+    row('/courses/acca-sbl', 'Strategic Business Leader', 90, 3),
+  ];
+  const paths = (filters: Partial<typeof NO_SCORE_FILTERS>) => (
+    filterPageScores(rows, { ...NO_SCORE_FILTERS, ...filters }).map(item => item.path)
+  );
+  assert.strictEqual(paths({}).length, 3);
+  assert.deepStrictEqual(paths({ text: 'business leader' }), ['/courses/acca-sbl']);
+  assert.deepStrictEqual(paths({ text: 'ACCA-TX' }), ['/courses/acca-tx-uk-taxation']);
+  assert.deepStrictEqual(paths({ text: 'https://vls-online.com/about-acca/?utm_source=x' }), ['/about-acca']);
+  assert.strictEqual(paths({ section: 'courses' }).length, 2);
+  assert.deepStrictEqual(paths({ section: 'single' }), ['/about-acca']);
+  assert.deepStrictEqual(paths({ band: 'medium' }), ['/courses/acca-tx-uk-taxation']);
+  assert.deepStrictEqual(paths({ sales: 'unpaid' }), ['/courses/acca-tx-uk-taxation']);
+  assert.deepStrictEqual(paths({ section: 'courses', sales: 'paid' }), ['/courses/acca-sbl']);
+  assert.strictEqual(pathSection('/'), 'single');
 });
 
 console.log('pathScore.test.ts ok');

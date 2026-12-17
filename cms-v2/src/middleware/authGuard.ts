@@ -35,11 +35,6 @@ export function authGuard(req: Request, res: Response, next: NextFunction): void
       res.status(401).json({ ok: false, error: 'Sign in to continue' });
       return;
     }
-    const currentDeployId = process.env.VERCEL_DEPLOYMENT_ID ?? process.env.DEPLOY_ID ?? 'local';
-    if (currentDeployId !== 'local' && payload.deployId !== currentDeployId) {
-      res.status(401).json({ ok: false, error: 'Session invalidated by new deployment — please log in again' });
-      return;
-    }
     req.user = payload;
     next();
   } catch {
