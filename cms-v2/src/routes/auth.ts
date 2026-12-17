@@ -25,7 +25,7 @@ import {
   sealTotpSecret,
   verifyTotp,
 } from '../services/totp';
-import { clearSessionCookie, setSessionCookie } from '../services/vaultSession';
+import { clearSessionCookie, setSessionCookie, VAULT_SESSION_SECONDS } from '../services/vaultSession';
 import type { JwtPayload, LoginRequest, PasswordResetConfirm, PasswordResetRequest, User } from '../../shared/types';
 
 const router = Router();
@@ -88,12 +88,8 @@ router.get('/captcha', (_req: Request, res: Response) => {
   });
 });
 
-function currentDeployId(): string {
-  return process.env.VERCEL_DEPLOYMENT_ID ?? process.env.DEPLOY_ID ?? 'local';
-}
-
 function signSession(user: User): string {
-  return jwt.sign(sessionClaims(user), getJwtSecret(), { expiresIn: '24h' });
+  return jwt.sign(sessionClaims(user), getJwtSecret(), { expiresIn: VAULT_SESSION_SECONDS });
 }
 
 function signTotpTicket(user: User): string {
@@ -110,7 +106,6 @@ function sessionClaims(user: User): JwtPayload {
     email: user.email,
     username: user.username,
     role: user.role,
-    deployId: currentDeployId(),
   };
 }
 
@@ -216,11 +211,6 @@ router.post('/totp', totpIpRateLimit, async (req: Request, res: Response, next: 
 
     if (payload.purpose !== 'vault-totp') {
       return res.status(401).json({ ok: false, error: 'That sign-in step expired. Enter your password again.' });
-    }
-
-    const deployId = currentDeployId();
-    if (deployId !== 'local' && payload.deployId !== deployId) {
-      return res.status(401).json({ ok: false, error: 'Session invalidated by new deployment — please log in again' });
     }
 
     const user = await findUserById(payload.userId);

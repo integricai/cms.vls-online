@@ -5,7 +5,6 @@ export interface JwtPayload {
   email: string;
   username: string;
   role: 'admin' | 'assistant' | 'analyst' | 'editor' | 'viewer';
-  deployId?: string;
   /** Short-lived sign-in step. Never a Vault session. */
   purpose?: 'vault-totp';
 }

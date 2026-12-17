@@ -2,13 +2,23 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import {
   dwellSeconds,
+  filterPageScores,
   formatDwell,
+  NO_SCORE_FILTERS,
+  PATH_SCORE_LIMIT,
+  PATH_SCORE_PAGE_SIZE,
   PATH_SESSION_PAGE_SIZE,
   PATH_SESSION_PAGE_SIZES,
+  pathSection,
   pathSessionPageSize,
+  scoreBand,
+  SINGLE_PAGES_SECTION,
   type PathOutcome,
   type PathPageScore,
   type PathReport,
+  type PathSalesFilter,
+  type PathScoreBand,
+  type PathScoreFilters,
   type PathSessionPageSize,
   type PathSessionRow,
 } from '../../../../shared/pathScore';
@@ -46,11 +56,11 @@ function countryLabel(code: string | null): string {
   }
 }
 
-function scoreTone(score: number): string {
-  if (score >= 80) return 'bg-emerald-50 text-emerald-800';
-  if (score >= 50) return 'bg-amber-50 text-amber-800';
-  return 'bg-rose-50 text-rose-800';
-}
+const SCORE_TONE = {
+  high: 'bg-emerald-50 text-emerald-800',
+  medium: 'bg-amber-50 text-amber-800',
+  low: 'bg-rose-50 text-rose-800',
+};
 
 function LeaveIcon() {
   return (
@@ -177,58 +187,7 @@ export default function PathTab({ query }: { query: string | null }) {
         <Summary value={report.dropped} label="Left without buying" hint="The session ended before payment success." />
       </div>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-4">
-        <h2 className="text-sm font-semibold text-slate-800">Page score</h2>
-        <p className="mt-1 text-xs text-slate-500">
-          Score is how often a session does not end on that page. 100 means nobody left there without reaching payment success.
-          Choose a page to see those sessions on a timeline.
-        </p>
-        {report.scores.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-400">No page visits in this period yet. Paths start from the day each session is stored.</p>
-        ) : (
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[40rem] text-sm">
-              <thead>
-                <tr className="text-left text-xs text-slate-400">
-                  <th className="pb-2 font-medium">Page</th>
-                  <th className="pb-2 text-right font-medium">Sessions</th>
-                  <th className="pb-2 text-right font-medium">Left here</th>
-                  <th className="pb-2 text-right font-medium">Drop-off</th>
-                  <th className="pb-2 text-right font-medium">Paid after this page</th>
-                  <th className="pb-2 text-right font-medium">Score</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.scores.map(row => (
-                  <tr
-                    key={row.path}
-                    className={`cursor-pointer border-t border-slate-100 ${
-                      selectedPath === row.path ? 'bg-slate-50' : 'hover:bg-slate-50'
-                    }`}
-                    onClick={() => selectPage(row)}
-                  >
-                    <td className="py-2 pr-3">
-                      <p className="font-medium text-slate-800">{row.label}</p>
-                      {row.label !== row.path ? <p className="text-xs text-slate-400">{row.path}</p> : null}
-                    </td>
-                    <td className="py-2 text-right tabular-nums text-slate-700">{row.sessions.toLocaleString('en-GB')}</td>
-                    <td className="py-2 text-right tabular-nums text-slate-700">{row.dropoffs.toLocaleString('en-GB')}</td>
-                    <td className="py-2 text-right tabular-nums text-slate-700">
-                      {row.sessions === 0 ? '0%' : `${Math.round((row.dropoffs / row.sessions) * 100)}%`}
-                    </td>
-                    <td className="py-2 text-right tabular-nums text-slate-700">{row.conversions.toLocaleString('en-GB')}</td>
-                    <td className="py-2 text-right">
-                      <span className={`inline-block min-w-[2.5rem] rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums ${scoreTone(row.score)}`}>
-                        {row.score}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      <PageScores scores={report.scores} selectedPath={selectedPath} onSelect={selectPage} />
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -330,29 +289,201 @@ export default function PathTab({ query }: { query: string | null }) {
           </ul>
         )}
         {report.total > 0 ? (
-          <div className="mt-3 flex items-center justify-between gap-3 text-xs text-slate-500">
-            <span>{from}–{to} of {report.total.toLocaleString('en-GB')}</span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                className="rounded-lg bg-slate-100 px-2.5 py-1 font-medium text-slate-700 disabled:opacity-40"
-                disabled={report.page <= 1 || loading}
-                onClick={() => setPage(current => Math.max(1, current - 1))}
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                className="rounded-lg bg-slate-100 px-2.5 py-1 font-medium text-slate-700 disabled:opacity-40"
-                disabled={report.page >= pageCount || loading}
-                onClick={() => setPage(current => current + 1)}
-              >
-                Next
-              </button>
-            </div>
-          </div>
+          <Pager
+            from={from}
+            to={to}
+            total={report.total}
+            previousDisabled={report.page <= 1 || loading}
+            nextDisabled={report.page >= pageCount || loading}
+            onPrevious={() => setPage(current => Math.max(1, current - 1))}
+            onNext={() => setPage(current => current + 1)}
+          />
         ) : null}
       </section>
+    </div>
+  );
+}
+
+function sectionLabel(section: string): string {
+  if (section === SINGLE_PAGES_SECTION) return 'Single pages';
+  const words = section.replace(/-/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+const FILTER_SELECT = 'rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700';
+
+function PageScores({ scores, selectedPath, onSelect }: {
+  scores: PathPageScore[];
+  selectedPath: string | null;
+  onSelect: (row: PathPageScore) => void;
+}) {
+  const [filters, setFilters] = useState<PathScoreFilters>(NO_SCORE_FILTERS);
+  const [page, setPage] = useState(1);
+
+  const sections = useMemo(() => {
+    const found = new Set(scores.map(row => pathSection(row.path)));
+    if (filters.section !== 'all') found.add(filters.section);
+    return [...found].sort((left, right) => left.localeCompare(right));
+  }, [scores, filters.section]);
+  const matches = useMemo(() => filterPageScores(scores, filters), [scores, filters]);
+
+  const pageCount = Math.max(1, Math.ceil(matches.length / PATH_SCORE_PAGE_SIZE));
+  const current = Math.min(page, pageCount);
+  const start = (current - 1) * PATH_SCORE_PAGE_SIZE;
+  const shown = matches.slice(start, start + PATH_SCORE_PAGE_SIZE);
+  const filtered = filters.text.trim() !== '' || filters.section !== 'all' || filters.band !== 'all' || filters.sales !== 'all';
+
+  function change(next: Partial<PathScoreFilters>) {
+    setFilters(now => ({ ...now, ...next }));
+    setPage(1);
+  }
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-4">
+      <h2 className="text-sm font-semibold text-slate-800">Page score</h2>
+      <p className="mt-1 text-xs text-slate-500">
+        Score is how often a session does not end on that page. 100 means nobody left there without reaching payment success.
+        Choose a page to see those sessions on a timeline.
+      </p>
+      {scores.length === 0 ? (
+        <p className="mt-3 text-sm text-slate-400">No page visits in this period yet. Paths start from the day each session is stored.</p>
+      ) : (
+        <>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <input
+              type="search"
+              value={filters.text}
+              placeholder="Filter by page name or URL"
+              aria-label="Filter by page name or URL"
+              className="w-64 rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-700"
+              onChange={event => change({ text: event.target.value })}
+            />
+            <select
+              value={filters.section}
+              aria-label="Site section"
+              className={FILTER_SELECT}
+              onChange={event => change({ section: event.target.value })}
+            >
+              <option value="all">All sections</option>
+              {sections.map(section => (
+                <option key={section} value={section}>{sectionLabel(section)}</option>
+              ))}
+            </select>
+            <select
+              value={filters.band}
+              aria-label="Score"
+              className={FILTER_SELECT}
+              onChange={event => change({ band: event.target.value as PathScoreBand })}
+            >
+              <option value="all">Any score</option>
+              <option value="low">Score under 50</option>
+              <option value="medium">Score 50 to 79</option>
+              <option value="high">Score 80 and over</option>
+            </select>
+            <select
+              value={filters.sales}
+              aria-label="Paid after this page"
+              className={FILTER_SELECT}
+              onChange={event => change({ sales: event.target.value as PathSalesFilter })}
+            >
+              <option value="all">Paid or not</option>
+              <option value="paid">Someone paid after</option>
+              <option value="unpaid">Nobody paid after</option>
+            </select>
+            {filtered ? (
+              <button
+                type="button"
+                className="text-xs font-medium text-slate-500 hover:text-slate-800"
+                onClick={() => change(NO_SCORE_FILTERS)}
+              >
+                Clear filters
+              </button>
+            ) : null}
+          </div>
+          {matches.length === 0 ? (
+            <p className="mt-3 text-sm text-slate-400">No pages match these filters.</p>
+          ) : (
+            <>
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full min-w-[40rem] text-sm">
+                  <thead>
+                    <tr className="text-left text-xs text-slate-400">
+                      <th className="pb-2 font-medium">Page</th>
+                      <th className="pb-2 text-right font-medium">Sessions</th>
+                      <th className="pb-2 text-right font-medium">Left here</th>
+                      <th className="pb-2 text-right font-medium">Drop-off</th>
+                      <th className="pb-2 text-right font-medium">Paid after this page</th>
+                      <th className="pb-2 text-right font-medium">Score</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map(row => (
+                      <tr
+                        key={row.path}
+                        className={`cursor-pointer border-t border-slate-100 ${
+                          selectedPath === row.path ? 'bg-slate-50' : 'hover:bg-slate-50'
+                        }`}
+                        onClick={() => onSelect(row)}
+                      >
+                        <td className="py-2 pr-3">
+                          <p className="font-medium text-slate-800">{row.label}</p>
+                          {row.label !== row.path ? <p className="text-xs text-slate-400">{row.path}</p> : null}
+                        </td>
+                        <td className="py-2 text-right tabular-nums text-slate-700">{row.sessions.toLocaleString('en-GB')}</td>
+                        <td className="py-2 text-right tabular-nums text-slate-700">{row.dropoffs.toLocaleString('en-GB')}</td>
+                        <td className="py-2 text-right tabular-nums text-slate-700">
+                          {row.sessions === 0 ? '0%' : `${Math.round((row.dropoffs / row.sessions) * 100)}%`}
+                        </td>
+                        <td className="py-2 text-right tabular-nums text-slate-700">{row.conversions.toLocaleString('en-GB')}</td>
+                        <td className="py-2 text-right">
+                          <span className={`inline-block min-w-[2.5rem] rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums ${SCORE_TONE[scoreBand(row.score)]}`}>
+                            {row.score}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <Pager
+                from={start + 1}
+                to={start + shown.length}
+                total={matches.length}
+                previousDisabled={current <= 1}
+                nextDisabled={current >= pageCount}
+                onPrevious={() => setPage(current - 1)}
+                onNext={() => setPage(current + 1)}
+              />
+            </>
+          )}
+          {scores.length >= PATH_SCORE_LIMIT ? (
+            <p className="mt-2 text-xs text-slate-400">
+              Only the {PATH_SCORE_LIMIT.toLocaleString('en-GB')} pages where most people left are listed. Choose a shorter period to see others.
+            </p>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}
+
+function Pager({ from, to, total, previousDisabled, nextDisabled, onPrevious, onNext }: {
+  from: number;
+  to: number;
+  total: number;
+  previousDisabled: boolean;
+  nextDisabled: boolean;
+  onPrevious: () => void;
+  onNext: () => void;
+}) {
+  const button = 'rounded-lg bg-slate-100 px-2.5 py-1 font-medium text-slate-700 disabled:opacity-40';
+  return (
+    <div className="mt-3 flex items-center justify-between gap-3 text-xs text-slate-500">
+      <span>{from}–{to} of {total.toLocaleString('en-GB')}</span>
+      <div className="flex gap-2">
+        <button type="button" className={button} disabled={previousDisabled} onClick={onPrevious}>Previous</button>
+        <button type="button" className={button} disabled={nextDisabled} onClick={onNext}>Next</button>
+      </div>
     </div>
   );
 }
