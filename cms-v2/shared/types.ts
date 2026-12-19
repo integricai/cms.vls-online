@@ -462,6 +462,8 @@ export interface ActiveEnrollment {
   enrollmentDate: Date;
   durationDays: number | null;
   expiryDate: Date | null;
+  /** When the order was paid; set by the active-enrolment list. */
+  paidAt?: Date | null;
 }
 
 export interface ZenlerRosterSyncResult {
