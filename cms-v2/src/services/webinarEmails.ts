@@ -99,13 +99,29 @@ function callout(heading: string, bodyHtml: string): string {
 }
 
 /**
- * The joining step, taken from the webinar record so nobody has to paste the
- * link by hand. A Zoom registration link gets "register on Zoom" wording,
- * because students must sign up there as well to get their own joining link.
+ * The joining step. A person registered on Zoom by the Vault gets their own
+ * link (`personalUrl`). Otherwise the link comes from the webinar record, so
+ * nobody has to paste it by hand. A Zoom registration link gets "register on
+ * Zoom" wording, because students must sign up there as well.
  */
-export function joinBlock(webinar: Pick<WebinarAdmin, 'joiningUrl' | 'platform'>): { html: string; text: string } {
-  const url = webinar.joiningUrl;
+export function joinBlock(
+  webinar: Pick<WebinarAdmin, 'joiningUrl' | 'platform'>,
+  personalUrl?: string | null,
+): { html: string; text: string } {
   const platform = webinar.platform || 'Zoom';
+  if (personalUrl) {
+    const note = 'This link is just for you, so please don\'t share it. On the day, click it to go straight in. No passcode needed.';
+    return {
+      html: callout(
+        `Your personal ${platform} joining link`,
+        button(personalUrl, `Join on ${platform}`)
+          + p(esc(note))
+          + p(`Or copy this link: <a href="${esc(personalUrl)}" style="color:${COLOURS.blue};word-break:break-all;">${esc(personalUrl)}</a>`),
+      ),
+      text: [`Your personal ${platform} joining link: ${personalUrl}`, note].join('\n'),
+    };
+  }
+  const url = webinar.joiningUrl;
   if (url && isRegistrationLink(url)) {
     const intro = `You must also register on ${platform}. It only takes a minute, and ${platform} then emails you your own joining link. Without it you may not be able to get into the session.`;
     return {
@@ -136,10 +152,15 @@ export function joinBlock(webinar: Pick<WebinarAdmin, 'joiningUrl' | 'platform'>
 
 type Message = { subject: string; text: string; html: string };
 
-export function confirmationMessage(webinar: WebinarAdmin, firstName: string | null, timeZone?: string | null): Message {
+export function confirmationMessage(
+  webinar: WebinarAdmin,
+  firstName: string | null,
+  timeZone?: string | null,
+  personalJoinUrl?: string | null,
+): Message {
   const when = webinarWhenText(webinar, timeZone);
   const links = webinarLinks(webinar);
-  const join = joinBlock(webinar);
+  const join = joinBlock(webinar, personalJoinUrl);
   const subject = 'Confirm your registration!';
   const html = renderBrandedEmail({
     title: "You're registered",
@@ -176,9 +197,15 @@ export function confirmationMessage(webinar: WebinarAdmin, firstName: string | n
   return { subject, text, html };
 }
 
-export function reminderMessage(webinar: WebinarAdmin, firstName: string | null, kind: '24h' | '1h', timeZone?: string | null): Message {
+export function reminderMessage(
+  webinar: WebinarAdmin,
+  firstName: string | null,
+  kind: '24h' | '1h',
+  timeZone?: string | null,
+  personalJoinUrl?: string | null,
+): Message {
   const when = webinarWhenText(webinar, timeZone);
-  const join = joinBlock(webinar);
+  const join = joinBlock(webinar, personalJoinUrl);
   const lead = kind === '24h' ? 'Your free webinar is tomorrow.' : 'Your free webinar starts in one hour.';
   const subject = kind === '24h' ? `Tomorrow: ${webinar.title}` : `Starting in 1 hour: ${webinar.title}`;
   const html = renderBrandedEmail({
@@ -240,11 +267,13 @@ export function customMessage(
   subject: string,
   body: string,
   timeZone?: string | null,
-  options: { includeJoinLink?: boolean } = {},
+  options: { includeJoinLink?: boolean; personalJoinUrl?: string | null } = {},
 ): Message {
   const paragraphs = body.split(/\r?\n\s*\r?\n/).map(s => s.trim()).filter(Boolean);
-  // The link comes from the webinar record, never from the typed message.
-  const join = options.includeJoinLink !== false && webinar.joiningUrl ? joinBlock(webinar) : null;
+  // The link comes from the registration or the webinar record, never from the typed message.
+  const join = options.includeJoinLink !== false && (options.personalJoinUrl || webinar.joiningUrl)
+    ? joinBlock(webinar, options.personalJoinUrl)
+    : null;
   const html = renderBrandedEmail({
     title: subject,
     preheader: webinar.title,

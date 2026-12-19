@@ -1,4 +1,5 @@
 import { sql } from '../db/client';
+import { cleanZoomMeetingId } from '../services/zoom';
 import type {
   WebinarAdmin,
   WebinarAgendaItem,
@@ -30,6 +31,7 @@ interface WebinarRow {
   tutor_photo_url?: string | null;
   platform: string;
   joining_url: string | null;
+  zoom_meeting_id?: string | null;
   recording_url: string | null;
   course_name: string | null;
   course_url: string | null;
@@ -126,6 +128,7 @@ function rowToWebinar(row: WebinarRow): WebinarAdmin {
     hostName: row.host_name,
     platform: row.platform,
     joiningUrl: row.joining_url,
+    zoomMeetingId: row.zoom_meeting_id ?? null,
     recordingUrl: row.recording_url,
     courseName: row.course_name,
     courseUrl: row.course_url,
@@ -218,6 +221,9 @@ export function parseWebinarInput(body: unknown): WebinarInput {
   }
   const closes = text(b.registrationCloses, 10) as WebinarRegistrationCloses;
   const tutorId = Number(b.tutorId);
+  const zoomRaw = text(b.zoomMeetingId, 300);
+  const zoomMeetingId = cleanZoomMeetingId(zoomRaw);
+  if (zoomRaw && !zoomMeetingId) throw new Error('Zoom meeting ID should be the 9 to 12 digit number, e.g. 845 7872 7027');
   return {
     slug,
     title,
@@ -232,6 +238,7 @@ export function parseWebinarInput(body: unknown): WebinarInput {
     hostName: textOrNull(b.hostName, 120),
     platform: text(b.platform, 40) || 'Zoom',
     joiningUrl: urlOrNull(b.joiningUrl, 'Joining link'),
+    zoomMeetingId,
     recordingUrl: urlOrNull(b.recordingUrl, 'Recording link'),
     courseName: textOrNull(b.courseName, 160),
     courseUrl: siteLinkOrNull(b.courseUrl, 'Course link'),
@@ -303,14 +310,14 @@ export async function createWebinar(input: WebinarInput, status: WebinarStoredSt
   const rows = await sql`
     INSERT INTO webinars (
       slug, title, qualification, topic, summary, webinar_date, start_time, duration_minutes, timezone,
-      starts_at, tutor_id, host_name, platform, joining_url, recording_url, course_name, course_url,
+      starts_at, tutor_id, host_name, platform, joining_url, zoom_meeting_id, recording_url, course_name, course_url,
       seat_limit, registration_closes, send_confirmation, reminder_24h, reminder_1h, email_recording,
       learning_points, agenda, featured, hidden, status, published_at
     ) VALUES (
       ${input.slug}, ${input.title}, ${input.qualification}, ${input.topic}, ${input.summary},
       ${input.date}::date, ${input.startTime}, ${input.durationMinutes}, ${input.timezone},
       ((${input.date}::date + ${input.startTime}::time) AT TIME ZONE ${input.timezone}),
-      ${input.tutorId}, ${input.hostName}, ${input.platform}, ${input.joiningUrl}, ${input.recordingUrl},
+      ${input.tutorId}, ${input.hostName}, ${input.platform}, ${input.joiningUrl}, ${input.zoomMeetingId}, ${input.recordingUrl},
       ${input.courseName}, ${input.courseUrl}, ${input.seatLimit}, ${input.registrationCloses},
       ${input.sendConfirmation}, ${input.reminder24h}, ${input.reminder1h}, ${input.emailRecording},
       ${JSON.stringify(input.learningPoints)}::jsonb, ${JSON.stringify(input.agenda)}::jsonb,
@@ -336,7 +343,7 @@ export async function updateWebinar(
       start_time = ${input.startTime}, duration_minutes = ${input.durationMinutes}, timezone = ${input.timezone},
       starts_at = ((${input.date}::date + ${input.startTime}::time) AT TIME ZONE ${input.timezone}),
       tutor_id = ${input.tutorId}, host_name = ${input.hostName}, platform = ${input.platform},
-      joining_url = ${input.joiningUrl}, recording_url = ${input.recordingUrl},
+      joining_url = ${input.joiningUrl}, zoom_meeting_id = ${input.zoomMeetingId}, recording_url = ${input.recordingUrl},
       course_name = ${input.courseName}, course_url = ${input.courseUrl}, seat_limit = ${input.seatLimit},
       registration_closes = ${input.registrationCloses}, send_confirmation = ${input.sendConfirmation},
       reminder_24h = ${input.reminder24h}, reminder_1h = ${input.reminder1h},
@@ -469,6 +476,8 @@ interface RegistrationRow {
   source: string;
   is_student: boolean | null;
   time_zone?: string | null;
+  zoom_join_url?: string | null;
+  zoom_error?: string | null;
   created_at: Date | string;
   total_count?: number | string;
 }
@@ -486,6 +495,8 @@ function rowToRegistration(row: RegistrationRow): WebinarRegistrationRow {
     source: row.source === 'vault' ? 'vault' : 'website',
     isStudent: Boolean(row.is_student),
     timeZone: row.time_zone ?? null,
+    zoomStatus: row.zoom_join_url ? 'registered' : row.zoom_error ? 'failed' : 'none',
+    zoomError: row.zoom_join_url ? null : row.zoom_error ?? null,
     createdAt: iso(row.created_at) ?? '',
   };
 }
@@ -634,15 +645,30 @@ export interface RegistrationToEmail {
   firstName: string | null;
   webinarId: number;
   timeZone: string | null;
+  lastName?: string | null;
+  /** This person's own Zoom link, when they have been registered on Zoom. */
+  zoomJoinUrl: string | null;
+}
+
+type EmailRow = {
+  id: number; email: string; first_name: string | null; last_name: string | null;
+  webinar_id: number; time_zone: string | null; zoom_join_url: string | null;
+};
+
+function toEmailRow(r: EmailRow): RegistrationToEmail {
+  return {
+    id: r.id, email: r.email, firstName: r.first_name, lastName: r.last_name,
+    webinarId: r.webinar_id, timeZone: r.time_zone, zoomJoinUrl: r.zoom_join_url,
+  };
 }
 
 /** Sign-ups that are due one automatic email, oldest webinars first. */
 export async function registrationsDueEmail(kind: 'reminder_24h' | 'reminder_1h' | 'recording', limit: number): Promise<RegistrationToEmail[]> {
-  let rows: Array<{ id: number; email: string; first_name: string | null; webinar_id: number; time_zone: string | null }>;
+  let rows: EmailRow[];
   if (kind === 'reminder_24h') {
     // Within 24 hours of the start, and only for people who signed up before that window opened.
     rows = await sql`
-      SELECT r.id, r.email, r.first_name, r.webinar_id, r.time_zone
+      SELECT r.id, r.email, r.first_name, r.last_name, r.webinar_id, r.time_zone, r.zoom_join_url
       FROM webinar_registrations r JOIN webinars w ON w.id = r.webinar_id
       WHERE w.status = 'published' AND w.reminder_24h AND r.reminder_24h_sent_at IS NULL
         AND w.starts_at > NOW() + INTERVAL '1 hour'
@@ -653,7 +679,7 @@ export async function registrationsDueEmail(kind: 'reminder_24h' | 'reminder_1h'
     ` as typeof rows;
   } else if (kind === 'reminder_1h') {
     rows = await sql`
-      SELECT r.id, r.email, r.first_name, r.webinar_id, r.time_zone
+      SELECT r.id, r.email, r.first_name, r.last_name, r.webinar_id, r.time_zone, r.zoom_join_url
       FROM webinar_registrations r JOIN webinars w ON w.id = r.webinar_id
       WHERE w.status = 'published' AND w.reminder_1h AND r.reminder_1h_sent_at IS NULL
         AND w.starts_at > NOW()
@@ -665,7 +691,7 @@ export async function registrationsDueEmail(kind: 'reminder_24h' | 'reminder_1h'
   } else {
     // After the session ends and a recording link is set. Stops after 30 days so old sessions stay quiet.
     rows = await sql`
-      SELECT r.id, r.email, r.first_name, r.webinar_id, r.time_zone
+      SELECT r.id, r.email, r.first_name, r.last_name, r.webinar_id, r.time_zone, r.zoom_join_url
       FROM webinar_registrations r JOIN webinars w ON w.id = r.webinar_id
       WHERE w.status = 'published' AND w.email_recording AND w.recording_url IS NOT NULL
         AND r.recording_sent_at IS NULL
@@ -675,14 +701,65 @@ export async function registrationsDueEmail(kind: 'reminder_24h' | 'reminder_1h'
       LIMIT ${limit}
     ` as typeof rows;
   }
-  return rows.map(r => ({ id: r.id, email: r.email, firstName: r.first_name, webinarId: r.webinar_id, timeZone: r.time_zone }));
+  return rows.map(toEmailRow);
 }
 
 export async function allRegistrationEmails(webinarId: number): Promise<RegistrationToEmail[]> {
   const rows = await sql`
-    SELECT id, email, first_name, webinar_id, time_zone FROM webinar_registrations WHERE webinar_id = ${webinarId} ORDER BY id
-  ` as Array<{ id: number; email: string; first_name: string | null; webinar_id: number; time_zone: string | null }>;
-  return rows.map(r => ({ id: r.id, email: r.email, firstName: r.first_name, webinarId: r.webinar_id, timeZone: r.time_zone }));
+    SELECT id, email, first_name, last_name, webinar_id, time_zone, zoom_join_url
+    FROM webinar_registrations WHERE webinar_id = ${webinarId} ORDER BY id
+  ` as EmailRow[];
+  return rows.map(toEmailRow);
+}
+
+// ── Zoom links per registration ─────────────────────────────────────────────
+
+export async function getRegistrationForEmail(webinarId: number, registrationId: number): Promise<RegistrationToEmail | null> {
+  const rows = await sql`
+    SELECT id, email, first_name, last_name, webinar_id, time_zone, zoom_join_url
+    FROM webinar_registrations WHERE id = ${registrationId} AND webinar_id = ${webinarId}
+  ` as EmailRow[];
+  return rows[0] ? toEmailRow(rows[0]) : null;
+}
+
+export async function saveZoomRegistration(id: number, registrantId: string, joinUrl: string): Promise<void> {
+  await sql`
+    UPDATE webinar_registrations
+    SET zoom_registrant_id = ${registrantId}, zoom_join_url = ${joinUrl}, zoom_registered_at = NOW(), zoom_error = NULL
+    WHERE id = ${id}
+  `;
+}
+
+export async function saveZoomError(id: number, message: string): Promise<void> {
+  await sql`UPDATE webinar_registrations SET zoom_error = ${message.slice(0, 500)} WHERE id = ${id}`;
+}
+
+/** Old links belong to the old meeting, so a new meeting ID clears them. */
+export async function clearZoomRegistrations(webinarId: number): Promise<void> {
+  await sql`
+    UPDATE webinar_registrations
+    SET zoom_registrant_id = NULL, zoom_join_url = NULL, zoom_registered_at = NULL, zoom_error = NULL
+    WHERE webinar_id = ${webinarId}
+  `;
+}
+
+/** Registrants of this webinar who don't have a Zoom link yet. */
+export async function registrationsWithoutZoom(webinarId: number, limit: number): Promise<RegistrationToEmail[]> {
+  const rows = await sql`
+    SELECT id, email, first_name, last_name, webinar_id, time_zone, zoom_join_url
+    FROM webinar_registrations
+    WHERE webinar_id = ${webinarId} AND zoom_join_url IS NULL
+    ORDER BY id
+    LIMIT ${limit}
+  ` as EmailRow[];
+  return rows.map(toEmailRow);
+}
+
+export async function countWithoutZoom(webinarId: number): Promise<number> {
+  const rows = await sql`
+    SELECT COUNT(*)::int AS n FROM webinar_registrations WHERE webinar_id = ${webinarId} AND zoom_join_url IS NULL
+  `;
+  return Number((rows[0] as { n: number }).n ?? 0);
 }
 
 export type { WebinarRow };

@@ -45,6 +45,7 @@
     "test:rate-limit": "ts-node src/middleware/rateLimit.test.ts",
     "test:experiments": "ts-node src/services/experiments.test.ts",
     "test:webinar-times": "ts-node src/services/webinarTimes.test.ts",
+    "test:webinar-zoom": "ts-node src/services/webinarZoom.test.ts",
     "backfill-notes-links": "npx tsx scripts/backfill-notes-links.ts",
     "fill-page-names": "ts-node scripts/fill-page-tracking-names.ts"
   },

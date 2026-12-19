@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, API_BASE } from '../../api/client';
 import type { WebinarAdmin, WebinarRegistrationPage, WebinarRegistrationRow } from '../../../../shared/types';
 import type { OpenTab } from './index';
+import type { ZoomInfo } from './WebinarEditTab';
 import { clockText, UK_ZONE, ukDateText, ukReminderText, ukStampText } from './webinarTime';
 import { buttonPrimary, buttonSecondary, buttonSmall, ErrorBox, inputClass, Label, Modal, StatCard, StatusPill } from './ui';
 
@@ -75,6 +76,48 @@ function Registrations({ id, open }: { id: number; open: OpenTab }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [modal, setModal] = useState<'email' | 'add' | null>(null);
   const [busyRow, setBusyRow] = useState<number | null>(null);
+  const [zoom, setZoom] = useState<ZoomInfo | null>(null);
+  const [zoomBusy, setZoomBusy] = useState<string | null>(null);
+
+  const loadZoom = useCallback(() => {
+    return api
+      .get<ZoomInfo>(`/webinars/${id}/zoom`)
+      .then(setZoom)
+      .catch(() => setZoom(null));
+  }, [id]);
+
+  useEffect(() => {
+    void loadZoom();
+  }, [loadZoom]);
+
+  /** Registers everyone without a Zoom link, a batch at a time, until done or stuck. No emails are sent. */
+  async function registerAllOnZoom() {
+    if (!zoom?.withoutLink) return;
+    if (!window.confirm(`Register ${zoom.withoutLink} ${zoom.withoutLink === 1 ? 'person' : 'people'} on Zoom? No emails are sent now. Their reminders will carry their own Zoom link.`)) return;
+    setError(null);
+    setNotice(null);
+    let registered = 0;
+    let failed = 0;
+    try {
+      for (;;) {
+        setZoomBusy(`Registering on Zoom… ${registered} done`);
+        const r = await api.post<{ registered: number; failed: number; remaining: number }>(`/webinars/${id}/zoom-sync`, {});
+        registered += r.registered;
+        failed = r.failed;
+        // Stop when everyone has a link, or when a batch only produced failures (retrying would loop).
+        if (r.remaining === 0 || r.registered === 0) break;
+      }
+      setNotice(
+        `${registered} ${registered === 1 ? 'person' : 'people'} registered on Zoom.`
+        + (failed ? ` ${failed} failed. Hover over "Failed" in the Zoom column to see why.` : ''),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to register people on Zoom');
+    } finally {
+      setZoomBusy(null);
+      await Promise.all([load(), loadZoom()]);
+    }
+  }
 
   useEffect(() => {
     api
@@ -132,6 +175,7 @@ function Registrations({ id, open }: { id: number; open: OpenTab }) {
     try {
       await api.post(`/webinars/${id}/registrations/${row.id}/resend`, {});
       setNotice(`Confirmation email sent to ${row.email}.`);
+      if (row.zoomStatus !== 'registered' && webinar?.zoomMeetingId) await Promise.all([load(), loadZoom()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to send');
     } finally {
@@ -179,6 +223,11 @@ function Registrations({ id, open }: { id: number; open: OpenTab }) {
           ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
+          {webinar?.zoomMeetingId && zoom?.configured && zoom.withoutLink > 0 ? (
+            <button type="button" className={buttonSecondary} onClick={registerAllOnZoom} disabled={Boolean(zoomBusy)}>
+              {zoomBusy ?? `Register everyone on Zoom (${zoom.withoutLink})`}
+            </button>
+          ) : null}
           <button type="button" className={buttonSecondary} onClick={exportCsv}>
             Export CSV
           </button>
@@ -250,19 +299,20 @@ function Registrations({ id, open }: { id: number; open: OpenTab }) {
                 <th className="px-4 py-3 font-semibold">Student</th>
                 <th className="px-4 py-3 font-semibold">Marketing</th>
                 <th className="px-4 py-3 font-semibold">Registered</th>
+                {webinar?.zoomMeetingId ? <th className="px-4 py-3 font-semibold">Zoom</th> : null}
                 <th className="px-4 py-3 text-right font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E8F0]">
               {!data ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
+                  <td colSpan={webinar?.zoomMeetingId ? 8 : 7} className="px-4 py-10 text-center text-slate-400">
                     Loading…
                   </td>
                 </tr>
               ) : data.items.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
+                  <td colSpan={webinar?.zoomMeetingId ? 8 : 7} className="px-4 py-10 text-center text-slate-400">
                     No registrations yet.
                   </td>
                 </tr>
@@ -286,6 +336,19 @@ function Registrations({ id, open }: { id: number; open: OpenTab }) {
                     </td>
                     <td className="px-4 py-3 text-slate-700">{r.marketingOptIn ? 'Yes' : 'No'}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-slate-700">{ukStampText(r.createdAt)}</td>
+                    {webinar?.zoomMeetingId ? (
+                      <td className="whitespace-nowrap px-4 py-3">
+                        {r.zoomStatus === 'registered' ? (
+                          <span className="inline-flex rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-800">Registered</span>
+                        ) : r.zoomStatus === 'failed' ? (
+                          <span title={r.zoomError ?? ''} className="inline-flex cursor-help rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-700">
+                            Failed
+                          </span>
+                        ) : (
+                          <span className="text-xs text-slate-400">Not yet</span>
+                        )}
+                      </td>
+                    ) : null}
                     <td className="whitespace-nowrap px-4 py-3 text-right">
                       <div className="inline-flex gap-2">
                         <button type="button" className={buttonSmall} disabled={busyRow === r.id} onClick={() => resend(r)}>

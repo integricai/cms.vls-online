@@ -33,6 +33,13 @@ function TutorsLink({ className }: { className: string }) {
 }
 
 type Host = { id: number; name: string; photoUrl: string | null; hasBio: boolean };
+export type ZoomInfo = {
+  configured: boolean;
+  meetingId: string | null;
+  meeting: { topic: string; startTime: string | null } | null;
+  error: string | null;
+  withoutLink: number;
+};
 type Action = 'draft' | 'publish' | 'save';
 
 const PLATFORMS = ['Zoom', 'Microsoft Teams', 'Google Meet', 'YouTube Live'];
@@ -58,6 +65,7 @@ function emptyWebinar(): WebinarInput {
     hostName: null,
     platform: 'Zoom',
     joiningUrl: null,
+    zoomMeetingId: null,
     recordingUrl: null,
     courseName: null,
     courseUrl: null,
@@ -77,12 +85,12 @@ function emptyWebinar(): WebinarInput {
 function toInput(w: WebinarAdmin): WebinarInput {
   const {
     slug, title, qualification, topic, summary, date, startTime, durationMinutes, timezone, tutorId, hostName,
-    platform, joiningUrl, recordingUrl, courseName, courseUrl, seatLimit, registrationCloses, sendConfirmation,
+    platform, joiningUrl, zoomMeetingId, recordingUrl, courseName, courseUrl, seatLimit, registrationCloses, sendConfirmation,
     reminder24h, reminder1h, emailRecording, learningPoints, agenda, featured, hidden,
   } = w;
   return {
     slug, title, qualification, topic, summary, date, startTime, durationMinutes, timezone, tutorId, hostName,
-    platform, joiningUrl, recordingUrl, courseName, courseUrl, seatLimit, registrationCloses, sendConfirmation,
+    platform, joiningUrl, zoomMeetingId, recordingUrl, courseName, courseUrl, seatLimit, registrationCloses, sendConfirmation,
     reminder24h, reminder1h, emailRecording,
     learningPoints: learningPoints.length ? learningPoints : [''],
     agenda: agenda.length ? agenda : [{ time: '', item: '' }],
@@ -98,6 +106,7 @@ function cleaned(form: WebinarInput): WebinarInput {
     topic: opt(form.topic),
     hostName: opt(form.hostName),
     joiningUrl: opt(form.joiningUrl),
+    zoomMeetingId: form.platform === 'Zoom' ? opt(form.zoomMeetingId) : null,
     recordingUrl: opt(form.recordingUrl),
     courseName: opt(form.courseName),
     courseUrl: opt(form.courseUrl),
@@ -127,6 +136,19 @@ export default function WebinarEditTab({ id, open }: { id: number | null; open: 
   useEffect(() => {
     api.get<Host[]>('/webinars/hosts').then(setHosts).catch(() => setHosts([]));
   }, []);
+
+  const [zoom, setZoom] = useState<ZoomInfo | null>(null);
+  useEffect(() => {
+    if (!saved) return;
+    let alive = true;
+    api
+      .get<ZoomInfo>(`/webinars/${saved.id}/zoom`)
+      .then(z => alive && setZoom(z))
+      .catch(() => alive && setZoom(null));
+    return () => {
+      alive = false;
+    };
+  }, [saved?.id, saved?.zoomMeetingId]);
 
   useEffect(() => {
     if (!id) return;
@@ -168,9 +190,15 @@ export default function WebinarEditTab({ id, open }: { id: number | null; open: 
       const result = saved
         ? await api.put<WebinarAdmin>(`/webinars/${saved.id}`, body)
         : await api.post<WebinarAdmin>('/webinars', body);
+      const zoomLinked = Boolean(result.zoomMeetingId) && result.zoomMeetingId !== saved?.zoomMeetingId;
       setSaved(result);
       setForm(toInput(result));
       setSlugTouched(true);
+      const zoomNote = zoomLinked
+        ? result.registrationCount > 0
+          ? ` Zoom meeting linked. ${result.registrationCount} people signed up before this. Open Registrations and click "Register everyone on Zoom" to give them their own links.`
+          : ' Zoom meeting linked. New sign-ups are registered on Zoom automatically.'
+        : '';
       const message =
         action === 'publish'
           ? saved?.status === 'published'
@@ -179,7 +207,7 @@ export default function WebinarEditTab({ id, open }: { id: number | null; open: 
           : action === 'draft' && saved?.status === 'published'
             ? 'Unpublished. The page is no longer on the website.'
             : 'Saved.';
-      setNotice(message);
+      setNotice(message + zoomNote);
       if (!saved) {
         sessionStorage.setItem('webinar-notice', message);
         open('edit', result.id);
@@ -395,18 +423,38 @@ export default function WebinarEditTab({ id, open }: { id: number | null; open: 
                     ))}
                   </select>
                 </label>
-                <label className="block">
-                  <Label hint="(emailed only, never shown on the page)">{form.platform} registration or joining link</Label>
-                  <input className={inputClass} value={form.joiningUrl ?? ''} onChange={e => set('joiningUrl', e.target.value)} placeholder="https://zoom.us/meeting/register/…" />
-                </label>
+                {form.platform === 'Zoom' ? (
+                  <label className="block">
+                    <Label hint="(the number on the meeting's page in Zoom)">Zoom meeting ID</Label>
+                    <input
+                      className={inputClass}
+                      value={form.zoomMeetingId ?? ''}
+                      onChange={e => set('zoomMeetingId', e.target.value)}
+                      placeholder="845 7872 7027"
+                      inputMode="numeric"
+                    />
+                  </label>
+                ) : null}
               </div>
+              {form.platform === 'Zoom' ? <ZoomStatus form={form} saved={saved} zoom={zoom} /> : null}
+              <label className="block">
+                <Label hint={form.platform === 'Zoom' && form.zoomMeetingId ? '(backup only: used if Zoom registration fails)' : '(emailed only, never shown on the page)'}>
+                  {form.platform} registration or joining link
+                </Label>
+                <input className={inputClass} value={form.joiningUrl ?? ''} onChange={e => set('joiningUrl', e.target.value)} placeholder="https://zoom.us/meeting/register/…" />
+              </label>
+              {form.platform === 'Zoom' && form.zoomMeetingId ? null : (
               <div className="rounded-lg border-2 border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">
                 <span className="font-semibold">Students must register on {form.platform} too.</span>{' '}
                 Paste the {form.platform} registration link here once. The confirmation, both reminders and every "Email everyone" message add it for you as a highlighted "Register on {form.platform}" button.
                 {form.joiningUrl && !/\/register\//i.test(form.joiningUrl) ? (
                   <span className="mt-1 block">This looks like a direct joining link, not a registration link. Emails will say "Join on {form.platform}" instead.</span>
                 ) : null}
+                {form.platform === 'Zoom' ? (
+                  <span className="mt-1 block">Or add the Zoom meeting ID above, and the Vault registers everyone on Zoom for you.</span>
+                ) : null}
               </div>
+              )}
               <label className="block">
                 <Label hint='(add after the session to list it under "Watch on demand")'>Recording link</Label>
                 <input className={inputClass} value={form.recordingUrl ?? ''} onChange={e => set('recordingUrl', e.target.value)} placeholder="https://…" />
@@ -607,5 +655,40 @@ function RemoveButton({ onClick }: { onClick: () => void }) {
     <button type="button" onClick={onClick} className="shrink-0 rounded-lg px-2 text-slate-400 hover:bg-slate-100 hover:text-red-600" aria-label="Remove">
       ✕
     </button>
+  );
+}
+
+/** What the Zoom meeting ID does, and whether the linked meeting checks out. */
+function ZoomStatus({ form, saved, zoom }: { form: WebinarInput; saved: WebinarAdmin | null; zoom: ZoomInfo | null }) {
+  const typed = (form.zoomMeetingId ?? '').replace(/[\s-]/g, '');
+  const savedId = saved?.zoomMeetingId ?? null;
+  if (!typed) return null;
+  if (zoom && !zoom.configured) {
+    return (
+      <div className="rounded-lg border-2 border-red-300 bg-red-50 p-3 text-sm text-red-800">
+        Zoom isn't connected on the server yet (ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET), so the meeting ID can't be saved.
+      </div>
+    );
+  }
+  if (typed !== savedId) {
+    return (
+      <div className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] p-3 text-sm text-[#1E3A8A]">
+        When you save, the Vault checks this meeting with Zoom, sets it to approve sign-ups automatically, and turns off Zoom's own confirmation email.
+        {savedId ? ' Changing the meeting clears the old personal links, so register everyone again afterwards.' : ''}
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-lg border-2 border-green-300 bg-green-50 p-3 text-sm text-green-900">
+      <span className="font-semibold">Automatic Zoom registration is on.</span>{' '}
+      {zoom?.meeting ? <>Linked to “{zoom.meeting.topic}”. </> : null}
+      Everyone who signs up is registered on Zoom and gets their own joining link in the confirmation and reminder emails.
+      {zoom?.error ? <span className="mt-1 block font-semibold text-red-700">Zoom check failed: {zoom.error}</span> : null}
+      {zoom && zoom.withoutLink > 0 ? (
+        <span className="mt-1 block">
+          {zoom.withoutLink} {zoom.withoutLink === 1 ? 'person has' : 'people have'} no Zoom link yet. Use “Register everyone on Zoom” on the Registrations tab.
+        </span>
+      ) : null}
+    </div>
   );
 }

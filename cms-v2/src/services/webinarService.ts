@@ -4,16 +4,22 @@ import {
   addRegistration,
   allRegistrationEmails,
   countRegistrations,
+  countWithoutZoom,
   findRegistrationId,
   getWebinarById,
   markRegistrationEmailed,
+  registrationsWithoutZoom,
+  saveZoomError,
+  saveZoomRegistration,
   registrationClosesAt,
   registrationsDueEmail,
   type RegistrationEmailColumn,
+  type RegistrationToEmail,
   webinarEndsAt,
 } from '../models/webinar';
 import { cleanTimeZone } from '../../shared/webinarTimes';
 import { subscribeToWebinarAlerts } from './newsletterService';
+import { addZoomRegistrant, zoomConfigured } from './zoom';
 import {
   confirmationMessage,
   customMessage,
@@ -23,6 +29,38 @@ import {
 } from './webinarEmails';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Registers one person on the webinar's Zoom meeting and saves their own link.
+ * Returns the link, or null when the webinar has no Zoom meeting, Zoom isn't
+ * connected, or Zoom failed. A failure is saved on the registration (the Vault
+ * shows it) and never stops the sign-up: emails then use the shared link.
+ */
+export async function ensureZoomLink(
+  webinar: Pick<WebinarAdmin, 'zoomMeetingId'>,
+  reg: { id: number; email: string; firstName: string | null; lastName?: string | null; zoomJoinUrl?: string | null },
+): Promise<string | null> {
+  if (reg.zoomJoinUrl) return reg.zoomJoinUrl;
+  if (!webinar.zoomMeetingId || !zoomConfigured()) return null;
+  try {
+    const { registrantId, joinUrl } = await addZoomRegistrant(webinar.zoomMeetingId, {
+      email: reg.email,
+      firstName: reg.firstName,
+      lastName: reg.lastName ?? null,
+    });
+    await saveZoomRegistration(reg.id, registrantId, joinUrl);
+    return joinUrl;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Zoom registration failed';
+    console.error('[webinars] zoom registration failed', reg.id, message);
+    try {
+      await saveZoomError(reg.id, message);
+    } catch (saveErr) {
+      console.error('[webinars] could not save zoom error', reg.id, saveErr);
+    }
+    return null;
+  }
+}
 
 export class WebinarRegistrationError extends Error {
   constructor(message: string, public readonly status: number) {
@@ -107,9 +145,14 @@ export async function registerForWebinar(
     }
   }
 
+  // A repeat sign-up whose earlier Zoom attempt failed gets another try.
+  const zoomJoinUrl = registration.zoomStatus === 'registered'
+    ? null
+    : await ensureZoomLink(webinar, { id: registration.id, email: input.email, firstName: input.firstName, lastName: input.lastName || null });
+
   if (!alreadyRegistered && webinar.sendConfirmation) {
     try {
-      await sendWebinarEmail(input.email, confirmationMessage(webinar, input.firstName, input.timeZone ?? registration.timeZone));
+      await sendWebinarEmail(input.email, confirmationMessage(webinar, input.firstName, input.timeZone ?? registration.timeZone, zoomJoinUrl));
       await markRegistrationEmailed(registration.id, 'confirmation_sent_at');
     } catch (err) {
       // The seat is saved either way. The team can resend from the Vault.
@@ -166,9 +209,11 @@ export async function runWebinarEmails(): Promise<WebinarEmailRunResult> {
     await inPool(due, async (reg) => {
       const w = await webinar(reg.webinarId);
       if (!w) return;
+      // Anyone the sign-up couldn't register on Zoom gets another try before a reminder.
+      const joinUrl = job.kind === 'recording' ? null : await ensureZoomLink(w, reg);
       const message = job.kind === 'recording'
         ? recordingMessage(w, reg.firstName)
-        : reminderMessage(w, reg.firstName, job.kind === 'reminder_24h' ? '24h' : '1h', reg.timeZone);
+        : reminderMessage(w, reg.firstName, job.kind === 'reminder_24h' ? '24h' : '1h', reg.timeZone, joinUrl);
       try {
         await sendWebinarEmail(reg.email, message);
         await markRegistrationEmailed(reg.id, job.column);
@@ -194,7 +239,8 @@ export async function emailAllRegistrants(
   let failed = 0;
   await inPool(people, async (reg) => {
     try {
-      await sendWebinarEmail(reg.email, customMessage(webinar, reg.firstName, subject, body, reg.timeZone, options));
+      const personalJoinUrl = options.includeJoinLink === false ? null : await ensureZoomLink(webinar, reg);
+      await sendWebinarEmail(reg.email, customMessage(webinar, reg.firstName, subject, body, reg.timeZone, { ...options, personalJoinUrl }));
       sent += 1;
     } catch (err) {
       failed += 1;
@@ -204,7 +250,40 @@ export async function emailAllRegistrants(
   return { sent, failed };
 }
 
-export async function resendConfirmation(webinar: WebinarAdmin, registration: { id: number; email: string; firstName: string | null; timeZone?: string | null }): Promise<void> {
-  await sendWebinarEmail(registration.email, confirmationMessage(webinar, registration.firstName, registration.timeZone));
+export async function resendConfirmation(webinar: WebinarAdmin, registration: RegistrationToEmail): Promise<void> {
+  const joinUrl = await ensureZoomLink(webinar, registration);
+  await sendWebinarEmail(registration.email, confirmationMessage(webinar, registration.firstName, registration.timeZone, joinUrl));
   await markRegistrationEmailed(registration.id, 'confirmation_sent_at');
+}
+
+/**
+ * "Register everyone on Zoom" in the Vault, for people who signed up before the
+ * meeting ID was added or whose first attempt failed. Works in batches so one
+ * request stays well inside the time limit; the screen calls it until
+ * `remaining` is 0 or a batch makes no progress. Sends no emails.
+ */
+export async function syncZoomRegistrations(webinar: WebinarAdmin, batch = 40): Promise<{
+  registered: number;
+  failed: number;
+  remaining: number;
+}> {
+  if (!webinar.zoomMeetingId) throw new WebinarRegistrationError('Add the Zoom meeting ID to this webinar first', 400);
+  if (!zoomConfigured()) throw new WebinarRegistrationError('Zoom is not connected on the server (ZOOM_* settings missing)', 503);
+  const people = await registrationsWithoutZoom(webinar.id, batch);
+  let registered = 0;
+  let failed = 0;
+  // Zoom limits how fast registrants can be added, so go a few at a time.
+  const pool = async (items: RegistrationToEmail[]) => {
+    let next = 0;
+    const run = async () => {
+      while (next < items.length) {
+        const reg = items[next++];
+        if (await ensureZoomLink(webinar, reg)) registered += 1;
+        else failed += 1;
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(3, items.length) }, run));
+  };
+  await pool(people);
+  return { registered, failed, remaining: await countWithoutZoom(webinar.id) };
 }
