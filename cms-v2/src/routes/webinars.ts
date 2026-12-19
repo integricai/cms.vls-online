@@ -3,9 +3,12 @@ import { authGuard, requireRole } from '../middleware/authGuard';
 import { listTutors } from '../models/tutor';
 import {
   cancelWebinar,
+  clearZoomRegistrations,
+  countWithoutZoom,
   createWebinar,
   deleteRegistration,
   deleteWebinar,
+  getRegistrationForEmail,
   getWebinarById,
   listRegistrations,
   listWebinars,
@@ -20,8 +23,10 @@ import {
   parseRegistrationRequest,
   registerForWebinar,
   resendConfirmation,
+  syncZoomRegistrations,
   WebinarRegistrationError,
 } from '../services/webinarService';
+import { getZoomMeeting, prepareZoomMeeting, ZoomError, zoomConfigured } from '../services/zoom';
 import type { WebinarStoredStatus } from '../../shared/types';
 
 const router = Router();
@@ -47,6 +52,30 @@ function csvEscape(value: string | number | boolean | null | undefined): string 
   // A leading = + - @ would run as a formula in Excel.
   const safe = /^[=+\-@]/.test(text) ? `'${text}` : text;
   return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/**
+ * Checks a newly entered Zoom meeting ID before it is saved, then sets the
+ * meeting to approve sign-ups automatically and stops Zoom's own confirmation
+ * email (students get the VLS one instead).
+ */
+async function linkZoomMeeting(meetingId: string): Promise<void> {
+  if (!zoomConfigured()) {
+    throw new Error('Zoom is not connected on the server yet (ZOOM_* settings missing), so the meeting ID can\'t be used');
+  }
+  try {
+    await getZoomMeeting(meetingId);
+  } catch (err) {
+    if (err instanceof ZoomError && (err.status === 404 || err.code === 3001)) {
+      throw new Error(`Zoom can't find meeting ${meetingId}. Check the number on the meeting's page in Zoom.`);
+    }
+    throw new Error(`Couldn't check the meeting with Zoom: ${err instanceof Error ? err.message : 'unknown error'}`);
+  }
+  try {
+    await prepareZoomMeeting(meetingId);
+  } catch (err) {
+    throw new Error(`Zoom found the meeting but wouldn't update its registration settings: ${err instanceof Error ? err.message : 'unknown error'}`);
+  }
 }
 
 /** 'publish' publishes, 'draft' keeps or moves it to draft, 'save' leaves the status alone. */
@@ -95,6 +124,7 @@ router.post('/', async (req, res) => {
   try {
     const input = parseWebinarInput(req.body?.webinar);
     if (await slugTaken(input.slug, null)) throw new Error('Another webinar already uses this page URL');
+    if (input.zoomMeetingId) await linkZoomMeeting(input.zoomMeetingId);
     const webinar = await createWebinar(input, statusFor(req.body?.action) === 'published' ? 'published' : 'draft');
     return res.status(201).json({ ok: true, data: webinar });
   } catch (err) {
@@ -108,8 +138,14 @@ router.put('/:id', async (req, res) => {
     if (!id) return res.status(400).json({ ok: false, error: 'Invalid webinar id' });
     const input = parseWebinarInput(req.body?.webinar);
     if (await slugTaken(input.slug, id)) throw new Error('Another webinar already uses this page URL');
+    const before = await getWebinarById(id);
+    if (!before) return res.status(404).json({ ok: false, error: 'Webinar not found' });
+    const zoomChanged = before.zoomMeetingId !== input.zoomMeetingId;
+    if (zoomChanged && input.zoomMeetingId) await linkZoomMeeting(input.zoomMeetingId);
     const webinar = await updateWebinar(id, input, statusFor(req.body?.action));
     if (!webinar) return res.status(404).json({ ok: false, error: 'Webinar not found' });
+    // Links from the old meeting would not work, so people get new ones from the new meeting.
+    if (zoomChanged) await clearZoomRegistrations(id);
     return res.json({ ok: true, data: webinar });
   } catch (err) {
     return fail(res, err, 'Unable to save the webinar');
@@ -137,6 +173,45 @@ router.delete('/:id', async (req, res, next) => {
     return res.json({ ok: true, data: { deleted: true } });
   } catch (err) {
     return next(err);
+  }
+});
+
+// ── Zoom ────────────────────────────────────────────────────────────────────
+
+/** For the edit and registrations screens: is Zoom connected, which meeting is linked, who still needs a link. */
+router.get('/:id/zoom', async (req, res, next) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return res.status(400).json({ ok: false, error: 'Invalid webinar id' });
+    const webinar = await getWebinarById(id);
+    if (!webinar) return res.status(404).json({ ok: false, error: 'Webinar not found' });
+    const configured = zoomConfigured();
+    let meeting: { topic: string; startTime: string | null } | null = null;
+    let error: string | null = null;
+    if (configured && webinar.zoomMeetingId) {
+      try {
+        const m = await getZoomMeeting(webinar.zoomMeetingId);
+        meeting = { topic: m.topic, startTime: m.start_time ?? null };
+      } catch (err) {
+        error = err instanceof Error ? err.message : 'Zoom error';
+      }
+    }
+    const withoutLink = webinar.zoomMeetingId ? await countWithoutZoom(id) : 0;
+    return res.json({ ok: true, data: { configured, meetingId: webinar.zoomMeetingId, meeting, error, withoutLink } });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/:id/zoom-sync', async (req, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return res.status(400).json({ ok: false, error: 'Invalid webinar id' });
+    const webinar = await getWebinarById(id);
+    if (!webinar) return res.status(404).json({ ok: false, error: 'Webinar not found' });
+    return res.json({ ok: true, data: await syncZoomRegistrations(webinar) });
+  } catch (err) {
+    return fail(res, err, 'Unable to register people on Zoom');
   }
 });
 
@@ -220,10 +295,9 @@ router.post('/:id/registrations/:registrationId/resend', async (req, res) => {
     if (!id || !registrationId) return res.status(400).json({ ok: false, error: 'Invalid id' });
     const webinar = await getWebinarById(id);
     if (!webinar) return res.status(404).json({ ok: false, error: 'Webinar not found' });
-    const page = await listRegistrations(id, { pageSize: null });
-    const reg = page.items.find(r => r.id === registrationId);
+    const reg = await getRegistrationForEmail(id, registrationId);
     if (!reg) return res.status(404).json({ ok: false, error: 'Registration not found' });
-    await resendConfirmation(webinar, { id: reg.id, email: reg.email, firstName: reg.firstName, timeZone: reg.timeZone });
+    await resendConfirmation(webinar, reg);
     return res.json({ ok: true, data: { sent: true } });
   } catch (err) {
     return fail(res, err, 'Unable to send the email');

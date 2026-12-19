@@ -1105,6 +1105,8 @@ export interface WebinarInput {
   hostName: string | null;
   platform: string;
   joiningUrl: string | null;
+  /** Zoom meeting ID (digits only). When set, each sign-up is registered on Zoom and gets their own link. */
+  zoomMeetingId: string | null;
   recordingUrl: string | null;
   courseName: string | null;
   courseUrl: string | null;
@@ -1152,6 +1154,9 @@ export interface WebinarRegistrationRow {
   isStudent: boolean;
   /** Browser time zone at sign-up (e.g. Asia/Dubai); null when unknown. */
   timeZone: string | null;
+  /** registered: has a personal Zoom link. failed: the last Zoom attempt failed. none: not tried. */
+  zoomStatus: 'registered' | 'failed' | 'none';
+  zoomError: string | null;
   createdAt: string;
 }
 
