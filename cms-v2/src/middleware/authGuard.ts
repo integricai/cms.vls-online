@@ -11,6 +11,13 @@ declare global {
   }
 }
 
+function tutorMayUse(url: string): boolean {
+  const path = url.split('?')[0];
+  return path === '/api/webinars'
+    || path.startsWith('/api/webinars/')
+    || path.startsWith('/api/auth/');
+}
+
 export function authGuard(req: Request, res: Response, next: NextFunction): void {
   const cookie = readCookie(req, VAULT_SESSION_COOKIE);
   const authHeader = req.headers.authorization;
@@ -33,6 +40,11 @@ export function authGuard(req: Request, res: Response, next: NextFunction): void
     const payload = jwt.verify(token, secret) as JwtPayload;
     if (payload.purpose) {
       res.status(401).json({ ok: false, error: 'Sign in to continue' });
+      return;
+    }
+    // Tutors are outside staff: they reach the Webinars area and their own sign-in, nothing else.
+    if (payload.role === 'tutor' && !tutorMayUse(req.originalUrl)) {
+      res.status(403).json({ ok: false, error: 'Insufficient permissions' });
       return;
     }
     req.user = payload;

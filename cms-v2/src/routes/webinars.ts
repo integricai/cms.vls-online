@@ -26,8 +26,8 @@ import type { WebinarStoredStatus } from '../../shared/types';
 
 const router = Router();
 
-// Registrant lists hold personal details, so only admins and assistants see this area.
-router.use(authGuard, requireRole('admin', 'assistant'));
+// Registrant lists hold personal details, so only admins, assistants and tutors see this area.
+router.use(authGuard, requireRole('admin', 'assistant', 'tutor'));
 
 function parseId(value: unknown): number | null {
   const id = Number(value);

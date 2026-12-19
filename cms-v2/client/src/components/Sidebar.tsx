@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router-dom';
-import { canUsePayments, getCurrentUser, signOut, type AccessLevel } from '../api/client';
+import { canUsePayments, canUseWebinars, getCurrentUser, signOut, type AccessLevel } from '../api/client';
 
-type Access = 'all' | 'payments' | 'admin' | 'analyst';
+type Access = 'all' | 'payments' | 'webinars' | 'admin' | 'analyst';
 
 type VaultLink = {
   to: string;
@@ -14,7 +14,7 @@ const MAIN_LINKS: VaultLink[] = [
   { to: '/books', label: 'BPP Books', access: 'payments' },
   { to: '/courses', label: 'Courses', access: 'admin' },
   { to: '/tutors', label: 'Tutors', access: 'admin' },
-  { to: '/webinars', label: 'Webinars', access: 'payments' },
+  { to: '/webinars', label: 'Webinars', access: 'webinars' },
   { to: '/payments', label: 'Payments', access: 'payments' },
   { to: '/sales', label: 'Sales', access: 'admin' },
   { to: '/tracking', label: 'Tracking', access: 'analyst' },
@@ -26,6 +26,8 @@ const MAIN_LINKS: VaultLink[] = [
 function canSee(access: Access, role: AccessLevel | undefined): boolean {
   if (role === 'admin') return true;
   if (role === 'analyst') return access === 'analyst';
+  if (role === 'tutor') return access === 'webinars';
+  if (access === 'webinars') return canUseWebinars(role);
   if (access === 'payments') return canUsePayments(role);
   if (access === 'admin' || access === 'analyst') return false;
   return true;

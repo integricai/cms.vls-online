@@ -13,6 +13,7 @@ const ACCESS_OPTIONS: Array<{ value: AccessLevel; label: string }> = [
   { value: 'admin', label: 'Admin' },
   { value: 'assistant', label: 'Assistant' },
   { value: 'analyst', label: 'Analyst' },
+  { value: 'tutor', label: 'Tutor' },
 ];
 
 const EMPTY_FORM: FormState = {

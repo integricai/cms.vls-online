@@ -2,7 +2,7 @@ const BASE = (import.meta.env.VITE_API_URL ?? '') + '/api';
 
 export const API_BASE = BASE;
 
-export type AccessLevel = 'admin' | 'assistant' | 'analyst' | 'editor' | 'viewer';
+export type AccessLevel = 'admin' | 'assistant' | 'analyst' | 'tutor' | 'editor' | 'viewer';
 
 export interface CurrentUser {
   id: number;
@@ -34,6 +34,11 @@ export function getCurrentUser(): CurrentUser | null {
 /** Admins and assistants can edit Vault content. `editor` is a legacy content-manager role. */
 export function canManageContent(role?: AccessLevel | null): boolean {
   return role === 'admin' || role === 'assistant' || role === 'editor';
+}
+
+/** Admins, assistants and tutors can run webinars. Tutors see nothing else. */
+export function canUseWebinars(role?: AccessLevel | null): boolean {
+  return canManageContent(role) || role === 'tutor';
 }
 
 export function canUsePayments(role?: AccessLevel | null): boolean {

@@ -18,6 +18,7 @@ type Step =
 
 function homeFor(role: AccessLevel): string {
   if (role === 'analyst') return '/tracking';
+  if (role === 'tutor') return '/webinars';
   return canManageContent(role) ? '/content-migration' : '/content-migration?tab=global';
 }
 
