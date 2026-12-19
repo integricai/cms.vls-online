@@ -144,7 +144,7 @@ export function generateSchoolDashboardV2Html(): string {
   if(logout){
     logout.addEventListener('click', function(event){
       event.preventDefault();
-      // Zenler only logs out on a POST with its CSRF token; GET /logout is a 404.
+      /* Zenler only logs out on a POST with its CSRF token; GET /logout is a 404. */
       var form=document.getElementById('logout-form');if(!form){form=document.createElement('form');form.method='POST';form.action='/logout';form.style.display='none';var meta=document.querySelector('meta[name="csrf-token"]');if(meta){var token=document.createElement('input');token.type='hidden';token.name='_token';token.value=meta.getAttribute('content')||'';form.appendChild(token);}document.body.appendChild(form);}form.submit();
     });
   }
@@ -176,8 +176,8 @@ export function generateSchoolDashboardV2Html(): string {
     var match=html.match(/"email"\\s*:\\s*"([^"]+@[^"]+)"/i);
     return match?match[1].trim():'';
   }
-  // Zenler's API has no course links, so read them from the student's own
-  // My Courses page. Each card's thumbnail URL carries the course id.
+  /* Zenler's API has no course links, so read them from the student's own
+     My Courses page. Each card's thumbnail URL carries the course id. */
   function usableHref(href){
     if(!href) return false;
     href=String(href).trim();
@@ -313,7 +313,7 @@ export function generateSchoolDashboardV2Html(): string {
       return response.text();
     }).catch(function(){ return ''; });
   }
-  // My Courses shows 6 cards; Zenler serves the rest from /getmycourses?page=N.
+  /* My Courses shows 6 cards; Zenler serves the rest from /getmycourses?page=N. */
   var linksReady=signedInText('/mycourses').then(function(first){
     if(!first) return '';
     var total=Number((first.match(/total_enrolled_courses\\s*=\\s*(\\d+)/)||[])[1]||0);
