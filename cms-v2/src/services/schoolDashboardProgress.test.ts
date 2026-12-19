@@ -62,3 +62,12 @@ run('puts the course studied most recently first', () => {
   ]);
   assert.deepEqual(ordered.map(course => course.id), ['2', '1', '3']);
 });
+
+run('a new enrolment comes before an older visit', () => {
+  const ordered = orderDashboardCourses([
+    { id: '1', name: 'Studied', percent: 30, lastAttended: '2026-10-01' },
+    { id: '2', name: 'Just bought', percent: null, lastAttended: null, enrolledAt: '2026-12-19T17:58:23Z' },
+    { id: '3', name: 'Old roster', percent: null, lastAttended: null, enrolledAt: '2025-01-01' },
+  ]);
+  assert.deepEqual(ordered.map(course => course.id), ['2', '1', '3']);
+});

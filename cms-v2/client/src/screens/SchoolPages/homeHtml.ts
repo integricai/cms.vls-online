@@ -187,9 +187,8 @@ export function generateSchoolHomeHtml(): string {
   if(logout){
     logout.addEventListener('click', function(event){
       event.preventDefault();
-      var form=document.getElementById('logout-form');
-      if(form) form.submit();
-      else location.href='/logout';
+      // Zenler only logs out on a POST with its CSRF token; GET /logout is a 404.
+      var form=document.getElementById('logout-form');if(!form){form=document.createElement('form');form.method='POST';form.action='/logout';form.style.display='none';var meta=document.querySelector('meta[name="csrf-token"]');if(meta){var token=document.createElement('input');token.type='hidden';token.name='_token';token.value=meta.getAttribute('content')||'';form.appendChild(token);}document.body.appendChild(form);}form.submit();
     });
   }
   if(document.documentElement.getAttribute('data-vls-school-state')) return;

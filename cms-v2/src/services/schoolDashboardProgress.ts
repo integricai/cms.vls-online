@@ -14,6 +14,8 @@ export interface DashboardCourse {
   name: string;
   percent: number | null;
   lastAttended: string | null;
+  /** Newest enrolment we know of (ISO), from orders or the roster. */
+  enrolledAt?: string | null;
 }
 
 function text(value: unknown): string {
@@ -72,11 +74,19 @@ export function initialsFor(firstName: string): string {
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
-/** Latest study first. Courses with no visit stay after those that have one. */
+function timeOf(value: string | null | undefined): number {
+  const time = value ? Date.parse(value) : NaN;
+  return Number.isFinite(time) ? time : 0;
+}
+
+/**
+ * Latest first: whichever is newer of the last visit and the enrolment.
+ * Courses with neither stay at the end, by name.
+ */
 export function orderDashboardCourses(courses: DashboardCourse[]): DashboardCourse[] {
   return [...courses].sort((a, b) => {
-    const aTime = a.lastAttended ? Date.parse(a.lastAttended) : 0;
-    const bTime = b.lastAttended ? Date.parse(b.lastAttended) : 0;
+    const aTime = Math.max(timeOf(a.lastAttended), timeOf(a.enrolledAt));
+    const bTime = Math.max(timeOf(b.lastAttended), timeOf(b.enrolledAt));
     if (aTime !== bTime) return bTime - aTime;
     return a.name.localeCompare(b.name);
   });

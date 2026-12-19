@@ -12,6 +12,7 @@ interface ActiveEnrollmentDbRow {
   course_name: string | null;
   zenler_course_id: string;
   expiry_date: Date;
+  paid_at: Date | null;
   total_count: string | number;
 }
 
@@ -48,6 +49,7 @@ function rowToActiveEnrollment(row: ActiveEnrollmentDbRow): ActiveEnrollment {
     enrollmentDate: row.expiry_date,
     durationDays: null,
     expiryDate: row.expiry_date,
+    paidAt: row.paid_at ?? null,
   };
 }
 
@@ -70,6 +72,7 @@ export async function listActiveEnrollments(filters: {
         s.payment_order_id,
         s.customer_id,
         s.expiry_date,
+        po.paid_at,
         cu.email,
         cu.first_name,
         cu.last_name,

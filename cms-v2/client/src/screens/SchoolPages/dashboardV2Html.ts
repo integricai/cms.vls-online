@@ -55,12 +55,18 @@ export function generateSchoolDashboardV2Html(): string {
   .vls-school-dash2 .d2-acts{margin-left:auto;display:flex;gap:9px;flex-wrap:wrap;}
   .vls-school-dash2 .d2-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);}
   .vls-school-dash2 .d2-off{display:none;}
-  .vls-school-dash2 .d2-courses{display:grid;gap:12px;margin:0 0 22px;}
-  .vls-school-dash2 .d2-course{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:var(--sh-sm);}
-  .vls-school-dash2 .d2-course-top{display:flex;justify-content:space-between;gap:12px;align-items:baseline;}
-  .vls-school-dash2 .d2-course b{font-size:15.5px;color:var(--navy);}
-  .vls-school-dash2 .d2-course .d2-pct{font-size:13px;font-weight:600;color:var(--blue);flex:none;}
-  .vls-school-dash2 .d2-pbar{height:8px;background:#F2F6FF;border-radius:999px;margin-top:10px;overflow:hidden;}
+  .vls-school-dash2 .d2-btn-sm{padding:8px 14px;font-size:13.5px;border-radius:10px;gap:7px;}
+  .vls-school-dash2 .d2-btn-sm svg{width:14px;height:14px;transition:transform .15s;}
+  .vls-school-dash2 .d2-more{margin:-8px 0 16px;}
+  .vls-school-dash2 .d2-more [aria-expanded="true"] svg{transform:rotate(180deg);}
+  .vls-school-dash2 .d2-courses{display:grid;gap:10px;margin:0 0 22px;}
+  .vls-school-dash2 .d2-course{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 18px;box-shadow:var(--sh-sm);display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;}
+  .vls-school-dash2 .d2-course-main{flex:1 1 260px;min-width:0;}
+  .vls-school-dash2 .d2-course b{display:block;font-size:15px;color:var(--navy);}
+  .vls-school-dash2 .d2-course .d2-meta{display:block;font-size:13px;color:var(--muted);margin-top:2px;}
+  .vls-school-dash2 .d2-btn-open{background:#EEF3FF;color:var(--blue);flex:none;}
+  .vls-school-dash2 .d2-btn-open:hover{background:#DFE8FF;color:var(--blue-strong);}
+  .vls-school-dash2 .d2-pbar{height:6px;background:#F2F6FF;border-radius:999px;margin-top:8px;max-width:360px;overflow:hidden;}
   .vls-school-dash2 .d2-pbar i{display:block;height:100%;width:0;background:var(--blue);border-radius:999px;}
   @media(max-width:980px){
     .vls-school-dash2 .d2-tiles{grid-template-columns:repeat(2,1fr);}
@@ -86,14 +92,17 @@ export function generateSchoolDashboardV2Html(): string {
     </div>
     <div class="d2-resume d2-off" id="vls-dash2-resume">
       <div>
-        <div class="d2-k">Continue where you left off</div>
+        <div class="d2-k">Your latest course</div>
         <h2 id="vls-dash2-resume-name">Your course</h2>
         <div class="d2-ch" id="vls-dash2-resume-meta"></div>
-        <div class="d2-bar"><i id="vls-dash2-resume-bar"></i></div>
+        <div class="d2-bar d2-off" id="vls-dash2-resume-track"><i id="vls-dash2-resume-bar"></i></div>
       </div>
-      <a class="d2-btn d2-btn-primary" href="/mycourses">Continue</a>
+      <a class="d2-btn d2-btn-primary" id="vls-dash2-resume-open" href="/mycourses">Open course</a>
     </div>
-    <div class="d2-courses" id="vls-dash2-courses"></div>
+    <div class="d2-more d2-off" id="vls-dash2-more">
+      <button class="d2-btn d2-btn-quiet d2-btn-sm" type="button" id="vls-dash2-toggle" aria-expanded="false" aria-controls="vls-dash2-courses"><span id="vls-dash2-toggle-label">View all courses</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+    </div>
+    <div class="d2-courses d2-off" id="vls-dash2-courses"></div>
     <div class="d2-tiles">
       <a class="d2-tile" href="/mycourses">
         <span class="d2-tic" style="background:linear-gradient(140deg,#15336B,#2E6FEC)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2Z"/><path d="M8 7h7M8 11h7"/></svg></span>
@@ -135,9 +144,8 @@ export function generateSchoolDashboardV2Html(): string {
   if(logout){
     logout.addEventListener('click', function(event){
       event.preventDefault();
-      var form=document.getElementById('logout-form');
-      if(form) form.submit();
-      else location.href='/logout';
+      // Zenler only logs out on a POST with its CSRF token; GET /logout is a 404.
+      var form=document.getElementById('logout-form');if(!form){form=document.createElement('form');form.method='POST';form.action='/logout';form.style.display='none';var meta=document.querySelector('meta[name="csrf-token"]');if(meta){var token=document.createElement('input');token.type='hidden';token.name='_token';token.value=meta.getAttribute('content')||'';form.appendChild(token);}document.body.appendChild(form);}form.submit();
     });
   }
   function text(id, value){ var node=document.getElementById(id); if(node) node.textContent=value; }
@@ -168,7 +176,68 @@ export function generateSchoolDashboardV2Html(): string {
     var match=html.match(/"email"\\s*:\\s*"([^"]+@[^"]+)"/i);
     return match?match[1].trim():'';
   }
-  function paint(data){
+  // Zenler's API has no course links, so read them from the student's own
+  // My Courses page. Each card's thumbnail URL carries the course id.
+  function usableHref(href){
+    if(!href) return false;
+    href=String(href).trim();
+    if(!href || href.charAt(0)==='#' || /^(javascript|mailto|tel):/i.test(href)) return false;
+    return !/\\/(mycourses|account|logout|login|register)(\\/|\\?|#|$)/i.test(href);
+  }
+  function courseCount(node){
+    return node.querySelectorAll ? node.querySelectorAll('img[src*="/courses/"],[style*="/courses/"]').length : 0;
+  }
+  function hrefNear(node){
+    for(var el=node, depth=0; el && el.nodeType===1 && depth<8; el=el.parentElement, depth+=1){
+      if(depth>0 && courseCount(el)>1) return '';
+      if(el.tagName==='A' && usableHref(el.getAttribute('href'))) return el.getAttribute('href');
+      var links=Array.prototype.slice.call(el.querySelectorAll('a[href]')).map(function(link){ return link.getAttribute('href'); }).filter(usableHref);
+      var courseLink=links.filter(function(href){ return /cours|lecture|learn|player/i.test(href); })[0];
+      if(courseLink || links[0]) return courseLink || links[0];
+    }
+    return '';
+  }
+  function courseLinks(html){
+    var links={byId:{}, byName:{}};
+    if(!html) return links;
+    var doc=new DOMParser().parseFromString(html,'text/html');
+    doc.querySelectorAll('img[src*="/courses/"],[style*="/courses/"]').forEach(function(node){
+      var source=(node.getAttribute('src')||'')+' '+(node.getAttribute('style')||'');
+      var match=source.match(/\\/courses\\/(\\d+)\\//);
+      if(!match || links.byId[match[1]]) return;
+      var href=hrefNear(node);
+      if(href) links.byId[match[1]]=href;
+    });
+    doc.querySelectorAll('h1,h2,h3,h4,h5,h6,b,strong,p,span,div,a').forEach(function(node){
+      if(node.children.length) return;
+      var key=String(node.textContent||'').trim().toLowerCase();
+      if(!key || key.length>200 || links.byName[key]) return;
+      var href=hrefNear(node);
+      if(href) links.byName[key]=href;
+    });
+    return links;
+  }
+  function linkFor(course, links){
+    var href=links && (links.byId[course.id] || links.byName[String(course.name||'').trim().toLowerCase()]);
+    if(!href) return '/mycourses';
+    try { return new URL(href, location.href).href; } catch(err) { return '/mycourses'; }
+  }
+  function metaFor(course){
+    if(typeof course.percent==='number') return course.percent+'% complete';
+    var when=course.enrolledAt?new Date(course.enrolledAt):null;
+    if(when && !isNaN(when.getTime())){
+      return 'Enrolled '+when.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+    }
+    return 'Enrolled';
+  }
+  function openButton(href){
+    var link=document.createElement('a');
+    link.className='d2-btn d2-btn-sm d2-btn-open';
+    link.href=href;
+    link.textContent='Open course';
+    return link;
+  }
+  function paint(data, links){
     var courses=Array.isArray(data.courses)?data.courses:[];
     var name=String(data.firstName||'').trim();
     text('vls-dash2-hello', name?'Welcome back, '+name:'Welcome back');
@@ -179,45 +248,81 @@ export function generateSchoolDashboardV2Html(): string {
       showEnrol();
       return;
     }
-    var counted=courses.filter(function(course){ return typeof course.percent==='number'; }).length;
-    text('vls-dash2-summary', courses.length===1
-      ? (typeof courses[0].percent==='number' ? courses[0].percent+'% through '+courses[0].name+'.' : courses[0].name+'.')
-      : courses.length+' courses'+(counted?'. Each one shows how much you have finished.':'.'));
-    var resume=document.getElementById('vls-dash2-resume');
     var lead=courses[0];
-    if(resume && lead){
+    text('vls-dash2-summary', courses.length===1
+      ? 'You are enrolled in '+lead.name+'.'
+      : 'You are enrolled in '+courses.length+' courses. Your latest one is below.');
+    var resume=document.getElementById('vls-dash2-resume');
+    if(resume){
       resume.classList.remove('d2-off');
-      text('vls-dash2-resume-name', lead.name);
-      text('vls-dash2-resume-meta', typeof lead.percent==='number' ? lead.percent+'% complete' : 'Enrolled');
+      text('vls-dash2-resume-name', lead.name||'Your course');
+      text('vls-dash2-resume-meta', metaFor(lead));
+      var open=document.getElementById('vls-dash2-resume-open');
+      if(open) open.href=linkFor(lead, links);
+      var track=document.getElementById('vls-dash2-resume-track');
       var bar=document.getElementById('vls-dash2-resume-bar');
+      if(track) track.classList.toggle('d2-off', typeof lead.percent!=='number');
       if(bar) bar.style.width=(typeof lead.percent==='number'?lead.percent:0)+'%';
     }
-    courses.forEach(function(course){
-      if(!list) return;
+    var rest=courses.slice(1);
+    var more=document.getElementById('vls-dash2-more');
+    var toggle=document.getElementById('vls-dash2-toggle');
+    if(more) more.classList.toggle('d2-off', !rest.length);
+    if(!list || !rest.length) return;
+    rest.forEach(function(course){
       var card=document.createElement('div');
       card.className='d2-course';
-      var top=document.createElement('div');
-      top.className='d2-course-top';
+      var main=document.createElement('div');
+      main.className='d2-course-main';
       var title=document.createElement('b');
       title.textContent=course.name||'Course';
-      var pct=document.createElement('span');
-      pct.className='d2-pct';
-      pct.textContent=typeof course.percent==='number'?course.percent+'%':'Enrolled';
-      top.appendChild(title);
-      top.appendChild(pct);
-      card.appendChild(top);
+      var meta=document.createElement('span');
+      meta.className='d2-meta';
+      meta.textContent=metaFor(course);
+      main.appendChild(title);
+      main.appendChild(meta);
       if(typeof course.percent==='number'){
         var track=document.createElement('div');
         track.className='d2-pbar';
         var fill=document.createElement('i');
         fill.style.width=course.percent+'%';
         track.appendChild(fill);
-        card.appendChild(track);
+        main.appendChild(track);
       }
+      card.appendChild(main);
+      card.appendChild(openButton(linkFor(course, links)));
       list.appendChild(card);
     });
+    function setOpen(isOpen){
+      list.classList.toggle('d2-off', !isOpen);
+      if(toggle) toggle.setAttribute('aria-expanded', isOpen?'true':'false');
+      text('vls-dash2-toggle-label', isOpen?'Show fewer courses':'View all courses ('+courses.length+')');
+    }
+    setOpen(false);
+    if(toggle && !toggle.getAttribute('data-ready')){
+      toggle.setAttribute('data-ready','1');
+      toggle.addEventListener('click', function(){
+        setOpen(toggle.getAttribute('aria-expanded')!=='true');
+      });
+    }
   }
   if(!window.fetch || !window.DOMParser) return;
+  function signedInText(url){
+    return fetch(url,{credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest'}}).then(function(response){
+      if(!response.ok || /\\/login/i.test(response.url)) return '';
+      return response.text();
+    }).catch(function(){ return ''; });
+  }
+  // My Courses shows 6 cards; Zenler serves the rest from /getmycourses?page=N.
+  var linksReady=signedInText('/mycourses').then(function(first){
+    if(!first) return '';
+    var total=Number((first.match(/total_enrolled_courses\\s*=\\s*(\\d+)/)||[])[1]||0);
+    var perPage=Number((first.match(/site_page_limit\\s*=\\s*(\\d+)/)||[])[1]||6)||6;
+    var pages=Math.min(15, Math.ceil(total/perPage));
+    var more=[];
+    for(var page=2; page<=pages; page+=1) more.push(signedInText('/getmycourses?page='+page));
+    return Promise.all(more).then(function(rest){ return [first].concat(rest).join('\\n'); });
+  }).then(courseLinks).catch(function(){ return null; });
   fetch('/account',{credentials:'same-origin'}).then(function(response){
     if(!response.ok || /\\/login/i.test(response.url)) return '';
     return response.text();
@@ -233,7 +338,8 @@ export function generateSchoolDashboardV2Html(): string {
     if(!response || !response.ok) return null;
     return response.json();
   }).then(function(payload){
-    if(payload && payload.found) paint(payload);
+    if(!payload || !payload.found) return;
+    return linksReady.then(function(links){ paint(payload, links); });
   }).catch(function(){});
 })();
 </script>`;

@@ -186,12 +186,13 @@ export async function listActiveRosterCoursesForEmail(email: string): Promise<Ar
   courseName: string | null;
   firstName: string | null;
   lastName: string | null;
+  enrollmentDate: Date | null;
 }>> {
   await ensureZenlerRoster();
   const normalized = email.trim().toLowerCase();
   if (!normalized) return [];
   const rows = await sql`
-    SELECT zenler_course_id, course_name, first_name, last_name
+    SELECT zenler_course_id, course_name, first_name, last_name, enrollment_date
     FROM zenler_roster_enrollments
     WHERE removed_at IS NULL
       AND LOWER(email) = ${normalized}
@@ -202,11 +203,13 @@ export async function listActiveRosterCoursesForEmail(email: string): Promise<Ar
     course_name: string | null;
     first_name: string | null;
     last_name: string | null;
+    enrollment_date: Date | null;
   }>).map(row => ({
     zenlerCourseId: row.zenler_course_id,
     courseName: row.course_name,
     firstName: row.first_name,
     lastName: row.last_name,
+    enrollmentDate: row.enrollment_date ?? null,
   }));
 }
 
