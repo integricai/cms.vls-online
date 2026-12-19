@@ -54,7 +54,7 @@ export function generateSchoolDashboardV2Html(): string {
   .vls-school-dash2 .d2-help p{margin:2px 0 0;font-size:13.5px;color:var(--muted);}
   .vls-school-dash2 .d2-acts{margin-left:auto;display:flex;gap:9px;flex-wrap:wrap;}
   .vls-school-dash2 .d2-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);}
-  .vls-school-dash2 .d2-off{display:none;}
+  .vls-school-dash2 .d2-off{display:none !important;}
   .vls-school-dash2 .d2-btn-sm{padding:8px 14px;font-size:13.5px;border-radius:10px;gap:7px;}
   .vls-school-dash2 .d2-btn-sm svg{width:14px;height:14px;transition:transform .15s;}
   .vls-school-dash2 .d2-more{margin:-8px 0 16px;}
