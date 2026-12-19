@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../../api/client';
+import { api, getCurrentUser } from '../../api/client';
 import type { WebinarAdmin, WebinarInput, WebinarRegistrationCloses } from '../../../../shared/types';
 import type { OpenTab } from './index';
 import {
@@ -25,6 +25,12 @@ import {
   QUALIFICATIONS,
   StatusPill,
 } from './ui';
+
+/** Tutor profiles are an admin-only page, so others get plain text instead of a dead link. */
+function TutorsLink({ className }: { className: string }) {
+  if (getCurrentUser()?.role !== 'admin') return <>Tutors (ask an admin)</>;
+  return <Link to="/tutors" className={className}>Tutors</Link>;
+}
 
 type Host = { id: number; name: string; photoUrl: string | null; hasBio: boolean };
 type Action = 'draft' | 'publish' | 'save';
@@ -290,7 +296,7 @@ export default function WebinarEditTab({ id, open }: { id: number | null; open: 
                   </select>
                   <span className="mt-1 block text-xs text-slate-500">
                     Name, bio and photo come from the tutor's profile in{' '}
-                    <Link to="/tutors" className="font-medium text-[#204280] underline">Tutors</Link>.
+                    <TutorsLink className="font-medium text-[#204280] underline" />.
                   </span>
                 </label>
               </div>
@@ -303,7 +309,7 @@ export default function WebinarEditTab({ id, open }: { id: number | null; open: 
                   placeholder={selectedHost?.name ?? 'Syed Ali'}
                 />
                 {selectedHost && !selectedHost.hasBio ? (
-                  <span className="mt-1 block text-xs text-amber-700">This tutor has no bio yet. Add one in <Link to="/tutors" className="font-semibold underline">Tutors</Link> so the page can show it.</span>
+                  <span className="mt-1 block text-xs text-amber-700">This tutor has no bio yet. Add one in <TutorsLink className="font-semibold underline" /> so the page can show it.</span>
                 ) : null}
               </label>
               <label className="block">

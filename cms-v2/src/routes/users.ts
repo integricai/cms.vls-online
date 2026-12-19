@@ -5,8 +5,8 @@ import { createUser, deleteUser, findUserByUsername, listUsers, updateUser } fro
 import type { AccessLevel } from '../../shared/types';
 
 const router = Router();
-const CREATABLE_ACCESS_LEVELS: AccessLevel[] = ['admin', 'assistant', 'analyst'];
-const ACCESS_LEVELS: AccessLevel[] = ['admin', 'assistant', 'analyst', 'viewer'];
+const CREATABLE_ACCESS_LEVELS: AccessLevel[] = ['admin', 'assistant', 'analyst', 'tutor'];
+const ACCESS_LEVELS: AccessLevel[] = ['admin', 'assistant', 'analyst', 'tutor', 'viewer'];
 
 router.use(authGuard);
 router.use(requireRole('admin'));

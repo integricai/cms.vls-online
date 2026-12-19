@@ -4,7 +4,7 @@ export interface JwtPayload {
   userId: number;
   email: string;
   username: string;
-  role: 'admin' | 'assistant' | 'analyst' | 'editor' | 'viewer';
+  role: 'admin' | 'assistant' | 'analyst' | 'tutor' | 'editor' | 'viewer';
   /** Short-lived sign-in step. Never a Vault session. */
   purpose?: 'vault-totp';
 }
@@ -48,7 +48,7 @@ export interface User {
   firstName: string;
   lastName: string;
   passwordHash: string;
-  role: 'admin' | 'assistant' | 'analyst' | 'editor' | 'viewer';
+  role: 'admin' | 'assistant' | 'analyst' | 'tutor' | 'editor' | 'viewer';
   isBlocked: boolean;
   resetToken: string | null;
   resetTokenExpiresAt: Date | null;
@@ -60,7 +60,7 @@ export interface User {
 
 export type PublicUser = Pick<User, 'id' | 'email' | 'username' | 'firstName' | 'lastName' | 'role' | 'isBlocked' | 'createdAt'>;
 
-export type AccessLevel = 'admin' | 'assistant' | 'analyst' | 'editor' | 'viewer';
+export type AccessLevel = 'admin' | 'assistant' | 'analyst' | 'tutor' | 'editor' | 'viewer';
 
 // ── Snippets ──────────────────────────────────────────────────────
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useSearchParams } from 'react-router-dom';
-import { api, canManageContent, canUsePayments, clearToken, getCurrentUser, setCurrentUser, type CurrentUser } from './api/client';
+import { api, canManageContent, canUsePayments, canUseWebinars, clearToken, getCurrentUser, setCurrentUser, type CurrentUser } from './api/client';
 import Layout from './components/Layout';
 import Dashboard from './screens/Dashboard';
 import Login from './screens/Login';
@@ -88,6 +88,7 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 function vaultHome(): string {
   const role = getCurrentUser()?.role;
   if (role === 'analyst') return '/tracking';
+  if (role === 'tutor') return '/webinars';
   return canManageContent(role)
     ? '/content-migration'
     : '/content-migration?tab=global';
@@ -104,7 +105,11 @@ function RequireOps({ children }: { children: React.ReactNode }) {
 
 function AnalystPath({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
-  if (getCurrentUser()?.role !== 'analyst') return <>{children}</>;
+  const role = getCurrentUser()?.role;
+  if (role === 'tutor') {
+    return pathname === '/webinars' ? <>{children}</> : <Navigate to="/webinars" replace />;
+  }
+  if (role !== 'analyst') return <>{children}</>;
   const allowed = pathname === '/tracking'
     || pathname === '/google-conversions'
     || pathname === '/health-check'
@@ -115,6 +120,10 @@ function AnalystPath({ children }: { children: React.ReactNode }) {
 
 function RequirePayments({ children }: { children: React.ReactNode }) {
   return canUsePayments(getCurrentUser()?.role) ? <>{children}</> : <Navigate to={vaultHome()} replace />;
+}
+
+function RequireWebinars({ children }: { children: React.ReactNode }) {
+  return canUseWebinars(getCurrentUser()?.role) ? <>{children}</> : <Navigate to={vaultHome()} replace />;
 }
 
 function RequireContent({ children }: { children: React.ReactNode }) {
@@ -214,7 +223,7 @@ export default function App() {
           <Route path="/sales"            element={<RequireAdmin><Sales /></RequireAdmin>} />
           <Route path="/tracking"         element={<RequireOps><Tracking /></RequireOps>} />
           <Route path="/students"         element={<RequireAdmin><Students /></RequireAdmin>} />
-          <Route path="/webinars"         element={<RequireContent><Webinars /></RequireContent>} />
+          <Route path="/webinars"         element={<RequireWebinars><Webinars /></RequireWebinars>} />
           <Route path="/google-conversions" element={<RequireOps><GoogleConversions /></RequireOps>} />
           <Route path="/health-check" element={<RequireOps><HealthCheck /></RequireOps>} />
           <Route path="/billing/custom-offer" element={<Navigate to="/payments?tab=custom-offer" replace />} />

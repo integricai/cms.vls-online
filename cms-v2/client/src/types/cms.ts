@@ -65,7 +65,7 @@ export interface AboutUsContent {
 export interface User {
   id: number;
   email: string;
-  role: 'admin' | 'assistant' | 'editor' | 'viewer';
+  role: 'admin' | 'assistant' | 'analyst' | 'tutor' | 'editor' | 'viewer';
 }
 
 // ── Events ───────────────────────────────────────────────────────────────────
