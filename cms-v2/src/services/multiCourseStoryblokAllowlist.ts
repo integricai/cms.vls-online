@@ -39,9 +39,11 @@ const SINGLE_PURCHASE_COMBO_SLUGS = new Set([
 const ACCA_COURSES_COMBO_SLUGS = new Set([
   'courses/acca-courses-combo-pack',
   'acca-courses-combo-pack',
+  'courses/cima-courses-combo-pack',
+  'cima-courses-combo-pack',
 ]);
 
-/** ACCA course pack. The extra discount depends on how many papers are selected. */
+/** ACCA and CIMA course packs: the EvenDeals total, then an extra discount that depends on how many papers are selected. */
 export function isAccaCoursesComboStory(comboStorySlug?: string | null): boolean {
   return ACCA_COURSES_COMBO_SLUGS.has(normalizeComboStorySlug(comboStorySlug));
 }
