@@ -136,7 +136,7 @@ run('an inactive combo shell can be quoted and an inactive single course cannot'
   assert.strictEqual(courseIsOpenForCheckout(null, true), false);
 });
 
-run('the ACCA courses pack accepts one paper and other course combos still need two', () => {
+run('the ACCA and CIMA courses packs accept one paper and other course combos still need two', () => {
   assert.strictEqual(comboCheckoutMinimum({
     singlePurchase: false,
     comboStorySlug: 'courses/acca-courses-combo-pack',
@@ -144,6 +144,10 @@ run('the ACCA courses pack accepts one paper and other course combos still need 
   assert.strictEqual(comboCheckoutMinimum({
     singlePurchase: false,
     comboStorySlug: 'courses/cima-courses-combo-pack',
+  }), 1);
+  assert.strictEqual(comboCheckoutMinimum({
+    singlePurchase: false,
+    comboStorySlug: 'courses/other-courses-combo-pack',
   }), 2);
   assert.strictEqual(comboCheckoutMinimum({
     singlePurchase: true,
