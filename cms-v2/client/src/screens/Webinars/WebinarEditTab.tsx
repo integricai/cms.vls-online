@@ -443,15 +443,12 @@ export default function WebinarEditTab({ id, open }: { id: number | null; open: 
                 </Label>
                 <input className={inputClass} value={form.joiningUrl ?? ''} onChange={e => set('joiningUrl', e.target.value)} placeholder="https://zoom.us/meeting/register/…" />
               </label>
-              {form.platform === 'Zoom' && form.zoomMeetingId ? null : (
+              {form.platform === 'Zoom' ? null : (
               <div className="rounded-lg border-2 border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">
                 <span className="font-semibold">Students must register on {form.platform} too.</span>{' '}
                 Paste the {form.platform} registration link here once. The confirmation, both reminders and every "Email everyone" message add it for you as a highlighted "Register on {form.platform}" button.
                 {form.joiningUrl && !/\/register\//i.test(form.joiningUrl) ? (
                   <span className="mt-1 block">This looks like a direct joining link, not a registration link. Emails will say "Join on {form.platform}" instead.</span>
-                ) : null}
-                {form.platform === 'Zoom' ? (
-                  <span className="mt-1 block">Or add the Zoom meeting ID above, and the Vault registers everyone on Zoom for you.</span>
                 ) : null}
               </div>
               )}
