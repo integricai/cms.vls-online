@@ -12,6 +12,7 @@ interface DbRow {
   target_url: string;
   status_code: number;
   preserve_query: boolean;
+  production_list: string | null;
   subpath_matching: boolean;
   preserve_path_suffix: boolean;
   enabled: boolean;
@@ -35,6 +36,7 @@ function toRedirect(row: DbRow): SiteRedirect {
     targetUrl: row.target_url,
     statusCode: row.status_code as RedirectStatusCode,
     preserveQuery: row.preserve_query,
+    productionList: row.production_list,
     subpathMatching: row.subpath_matching,
     preservePathSuffix: row.preserve_path_suffix,
     enabled: row.enabled,
@@ -144,18 +146,21 @@ export async function upsertRedirects(
 /** Rows read back from Cloudflare. Existing rows get the live flag for that environment. */
 export async function importRedirects(
   environment: RedirectEnvironment,
-  items: Array<RedirectInput & { subpathMatching: boolean; preservePathSuffix: boolean }>,
+  items: Array<RedirectInput & { subpathMatching: boolean; preservePathSuffix: boolean; productionList: string | null }>,
   by: string,
 ): Promise<{ created: number; updated: number }> {
-  items = [...new Map(items.map(item => [item.sourcePath, item])).values()];
+  // The first item for a path wins, as the first list does on Cloudflare.
+  const firstByPath = new Map<string, (typeof items)[number]>();
+  for (const item of items) if (!firstByPath.has(item.sourcePath)) firstByPath.set(item.sourcePath, item);
+  items = [...firstByPath.values()];
   if (!items.length) return { created: 0, updated: 0 };
   const isProduction = environment === 'production';
   const rows = await sql`
     INSERT INTO site_redirects (
-      source_path, target_url, status_code, preserve_query, subpath_matching, preserve_path_suffix,
+      source_path, target_url, status_code, preserve_query, subpath_matching, preserve_path_suffix, production_list,
       staging_live, production_live, staging_published_at, production_published_at, created_by, updated_by
     )
-    SELECT s, t, c, q, sm, ps,
+    SELECT s, t, c, q, sm, ps, CASE WHEN ${isProduction} THEN NULLIF(pl, '') END,
            ${!isProduction}, ${isProduction},
            CASE WHEN ${!isProduction} THEN NOW() END,
            CASE WHEN ${isProduction} THEN NOW() END,
@@ -166,8 +171,9 @@ export async function importRedirects(
       ${items.map(item => item.statusCode)}::int[],
       ${items.map(item => item.preserveQuery)}::boolean[],
       ${items.map(item => item.subpathMatching)}::boolean[],
-      ${items.map(item => item.preservePathSuffix)}::boolean[]
-    ) AS u(s, t, c, q, sm, ps)
+      ${items.map(item => item.preservePathSuffix)}::boolean[],
+      ${items.map(item => item.productionList ?? '')}::text[]
+    ) AS u(s, t, c, q, sm, ps, pl)
     ON CONFLICT (source_path) DO UPDATE
       -- Cloudflare is what visitors get, so its values win, except that a
       -- staging import never overwrites a row that is live on production.
@@ -181,6 +187,7 @@ export async function importRedirects(
                                   THEN EXCLUDED.subpath_matching ELSE site_redirects.subpath_matching END,
           preserve_path_suffix = CASE WHEN ${isProduction} OR NOT site_redirects.production_live
                                       THEN EXCLUDED.preserve_path_suffix ELSE site_redirects.preserve_path_suffix END,
+          production_list = CASE WHEN ${isProduction} THEN EXCLUDED.production_list ELSE site_redirects.production_list END,
           staging_live = site_redirects.staging_live OR EXCLUDED.staging_live,
           production_live = site_redirects.production_live OR EXCLUDED.production_live,
           staging_published_at = COALESCE(site_redirects.staging_published_at, EXCLUDED.staging_published_at),
