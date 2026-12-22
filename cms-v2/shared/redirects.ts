@@ -18,6 +18,11 @@ export interface SiteRedirect {
   targetUrl: string;
   statusCode: RedirectStatusCode;
   preserveQuery: boolean;
+  /**
+   * Production Cloudflare list the redirect lives in. null = the main list.
+   * Set by imports from another managed list (e.g. storyblok_legacy_redirects).
+   */
+  productionList: string | null;
   /** Kept from Cloudflare imports; not editable in the Vault. */
   subpathMatching: boolean;
   preservePathSuffix: boolean;
@@ -44,7 +49,10 @@ export interface RedirectEnvironmentInfo {
   id: RedirectEnvironment;
   label: string;
   host: string;
+  /** The list new redirects are published to. */
   listName: string;
+  /** Other lists on this environment the Vault also reads and updates. */
+  extraLists: string[];
   configured: boolean;
 }
 
@@ -67,6 +75,12 @@ export function redirectStateLabel(row: Pick<SiteRedirect, 'enabled' | 'stagingL
   if (state === 'production') return 'Published';
   if (state === 'staging') return 'Staging';
   return row.enabled ? 'Not published' : 'Disabled';
+}
+
+/** storyblok_legacy_redirects → "Storyblok legacy". */
+export function redirectListLabel(name: string): string {
+  const words = name.replace(/_?redirects?_?/gi, ' ').replace(/[_-]+/g, ' ').trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : name;
 }
 
 const HOST_LIKE = /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/|$)/i;

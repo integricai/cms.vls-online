@@ -317,11 +317,17 @@ router.post('/bulk', async (req, res, next) => {
 /** Copy what is already in the Cloudflare lists into the Vault table. */
 router.post('/import', async (req, res, next) => {
   try {
-    const result: Record<string, { created: number; updated: number; skipped: number }> = {};
+    const result: Record<string, { created: number; updated: number; skipped: number; lists: Record<string, number> }> = {};
     for (const environment of ['production', 'staging'] as RedirectEnvironment[]) {
       const { items, skipped } = await readRedirects(environment);
       const counts = await importRedirects(environment, items, who(req));
-      result[environment] = { ...counts, skipped };
+      const lists: Record<string, number> = {};
+      const main = listRedirectEnvironments().find(item => item.id === environment)?.listName ?? 'main';
+      for (const item of items) {
+        const name = item.productionList ?? main;
+        lists[name] = (lists[name] ?? 0) + 1;
+      }
+      result[environment] = { ...counts, skipped, lists };
     }
     await log(req, 'redirect.import', 'Imported redirects from Cloudflare', result);
     return res.json({ ok: true, data: result });

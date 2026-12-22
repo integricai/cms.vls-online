@@ -3,6 +3,7 @@ import { api } from '../../api/client';
 import {
   normalizeRedirectInput,
   parseRedirectCsv,
+  redirectListLabel,
   redirectState,
   redirectStateLabel,
   redirectTemplateCsv,
@@ -45,6 +46,9 @@ const STATE_FILTERS: Array<{ id: RedirectState | 'all'; label: string }> = [
   { id: 'off', label: 'Disabled / not published' },
 ];
 
+const PAGE_SIZES = [25, 50, 100, 250];
+const MAIN_LIST = '__main__';
+
 function downloadCsv(filename: string, text: string) {
   const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -77,6 +81,9 @@ export default function Redirects() {
 
   const [query, setQuery] = useState('');
   const [stateFilter, setStateFilter] = useState<RedirectState | 'all'>('all');
+  const [listFilter, setListFilter] = useState<string>('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [menuId, setMenuId] = useState<number | null>(null);
 
@@ -87,6 +94,8 @@ export default function Redirects() {
   const hosts = useMemo(() => environments.map(item => item.host), [environments]);
   const hostFor = (id: RedirectEnvironment) => environments.find(item => item.id === id)?.host ?? '';
   const notConfigured = environments.filter(item => !item.configured);
+  const production = environments.find(item => item.id === 'production');
+  const extraLists = production?.extraLists ?? [];
 
   async function load() {
     try {
@@ -201,9 +210,14 @@ export default function Redirects() {
   function importFromCloudflare() {
     if (!window.confirm('Copy every redirect already in the Cloudflare lists into this table?')) return;
     void run(async () => {
-      const data = await api.post<Record<RedirectEnvironment, { created: number; updated: number; skipped: number }>>('/redirects/import', {});
+      type Result = { created: number; updated: number; skipped: number; lists?: Record<string, number> };
+      const data = await api.post<Record<RedirectEnvironment, Result>>('/redirects/import', {});
       return (['production', 'staging'] as RedirectEnvironment[])
-        .map(id => `${id === 'production' ? 'Production' : 'Staging'}: ${data[id].created} new, ${data[id].updated} matched${data[id].skipped ? `, ${data[id].skipped} skipped (other host)` : ''}.`)
+        .map(id => {
+          const lists = Object.entries(data[id].lists ?? {});
+          const split = lists.length > 1 ? ` (${lists.map(([name, count]) => `${count} from ${redirectListLabel(name)}`).join(', ')})` : '';
+          return `${id === 'production' ? 'Production' : 'Staging'}: ${data[id].created} new, ${data[id].updated} matched${split}${data[id].skipped ? `, ${data[id].skipped} skipped (other host or rule)` : ''}.`;
+        })
         .join(' ');
     });
   }
@@ -239,8 +253,18 @@ export default function Redirects() {
     const q = query.trim().toLowerCase();
     return redirects.filter(row =>
       (stateFilter === 'all' || redirectState(row) === stateFilter)
+      && (listFilter === 'all' || (listFilter === MAIN_LIST ? !row.productionList : row.productionList === listFilter))
       && (!q || row.sourcePath.toLowerCase().includes(q) || row.targetUrl.toLowerCase().includes(q)));
-  }, [redirects, query, stateFilter]);
+  }, [redirects, query, stateFilter, listFilter]);
+
+  const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const pageRows = visible.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  // A new search or filter starts again from page 1.
+  useEffect(() => {
+    setPage(1);
+  }, [query, stateFilter, listFilter, pageSize]);
 
   const counts = useMemo(() => {
     const result: Record<RedirectState, number> = { production: 0, staging: 0, off: 0 };
@@ -249,12 +273,18 @@ export default function Redirects() {
   }, [redirects]);
 
   const selectedIds = [...selected].filter(id => visible.some(row => row.id === id));
+  const allPageSelected = pageRows.length > 0 && pageRows.every(row => selected.has(row.id));
   const allVisibleSelected = visible.length > 0 && visible.every(row => selected.has(row.id));
   const uploadErrors = upload?.rows.filter(row => row.error) ?? [];
   const uploadValid = upload?.rows.filter(row => row.input) ?? [];
 
-  function toggleAll() {
-    setSelected(allVisibleSelected ? new Set() : new Set(visible.map(row => row.id)));
+  function togglePage() {
+    const next = new Set(selected);
+    for (const row of pageRows) {
+      if (allPageSelected) next.delete(row.id);
+      else next.add(row.id);
+    }
+    setSelected(next);
   }
 
   function toggle(id: number) {
@@ -479,6 +509,22 @@ export default function Redirects() {
             {item.id === 'all' ? ` (${redirects.length})` : ` (${counts[item.id]})`}
           </button>
         ))}
+        {extraLists.length > 0 && (
+          <select
+            value={listFilter}
+            onChange={event => setListFilter(event.target.value)}
+            className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700"
+            title="Which production Cloudflare list the redirect lives in"
+          >
+            <option value="all">All lists</option>
+            <option value={MAIN_LIST}>Main list ({redirects.filter(row => !row.productionList).length})</option>
+            {extraLists.map(name => (
+              <option key={name} value={name}>
+                {redirectListLabel(name)} ({redirects.filter(row => row.productionList === name).length})
+              </option>
+            ))}
+          </select>
+        )}
         {selectedIds.length > 0 && (
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <span className="text-xs text-slate-500">{selectedIds.length} selected</span>
@@ -498,12 +544,30 @@ export default function Redirects() {
         )}
       </div>
 
+      {allPageSelected && !allVisibleSelected && pageCount > 1 && (
+        <p className="mb-2 text-xs text-slate-600">
+          All {pageRows.length} on this page are selected.{' '}
+          <button type="button" className="font-medium text-blue-600 hover:underline"
+            onClick={() => setSelected(new Set(visible.map(row => row.id)))}>
+            Select all {visible.length} that match
+          </button>
+        </p>
+      )}
+      {allVisibleSelected && pageCount > 1 && (
+        <p className="mb-2 text-xs text-slate-600">
+          All {visible.length} that match are selected.{' '}
+          <button type="button" className="font-medium text-blue-600 hover:underline" onClick={() => setSelected(new Set())}>
+            Clear selection
+          </button>
+        </p>
+      )}
+
       <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
         <table className="min-w-full text-sm">
           <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
             <tr>
               <th className="w-8 px-3 py-2">
-                <input type="checkbox" checked={allVisibleSelected} onChange={toggleAll} aria-label="Select all" />
+                <input type="checkbox" checked={allPageSelected} onChange={togglePage} aria-label="Select all on this page" />
               </th>
               <th className="px-3 py-2">Status</th>
               <th className="px-3 py-2">Old URL</th>
@@ -524,7 +588,7 @@ export default function Redirects() {
                 </td>
               </tr>
             )}
-            {visible.map(row => {
+            {pageRows.map(row => {
               const state = redirectState(row);
               return (
                 <tr key={row.id} className={editingId === row.id ? 'bg-blue-50' : undefined}>
@@ -584,7 +648,15 @@ export default function Redirects() {
                       </p>
                     )}
                   </td>
-                  <td className="px-3 py-2 align-top font-mono text-xs text-slate-800 break-all">{row.sourcePath}</td>
+                  <td className="px-3 py-2 align-top font-mono text-xs text-slate-800 break-all">
+                    {row.sourcePath}
+                    {row.productionList && (
+                      <span className="ml-2 whitespace-nowrap rounded bg-violet-100 px-1.5 py-0.5 font-sans text-[10px] font-medium text-violet-700"
+                        title={`Lives in the Cloudflare list ${row.productionList}. Publishing updates that list.`}>
+                        {redirectListLabel(row.productionList)}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-3 py-2 align-top font-mono text-xs text-slate-600 break-all">
                     {row.targetUrl}
                     {(row.subpathMatching || row.preservePathSuffix) && (
@@ -615,6 +687,45 @@ export default function Redirects() {
           </tbody>
         </table>
       </div>
+
+      {visible.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-slate-600">
+          <span>
+            Showing {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, visible.length)} of {visible.length}
+          </span>
+          <label className="flex items-center gap-1">
+            Per page
+            <select
+              value={pageSize}
+              onChange={event => setPageSize(Number(event.target.value))}
+              className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
+            >
+              {PAGE_SIZES.map(size => <option key={size} value={size}>{size}</option>)}
+            </select>
+          </label>
+          {pageCount > 1 && (
+            <div className="ml-auto flex items-center gap-1">
+              <button type="button" disabled={currentPage === 1} onClick={() => setPage(1)}
+                className="rounded-md border border-slate-300 bg-white px-2 py-1 hover:bg-slate-50 disabled:opacity-40">
+                « First
+              </button>
+              <button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}
+                className="rounded-md border border-slate-300 bg-white px-2 py-1 hover:bg-slate-50 disabled:opacity-40">
+                ‹ Prev
+              </button>
+              <span className="px-2">Page {currentPage} of {pageCount}</span>
+              <button type="button" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}
+                className="rounded-md border border-slate-300 bg-white px-2 py-1 hover:bg-slate-50 disabled:opacity-40">
+                Next ›
+              </button>
+              <button type="button" disabled={currentPage === pageCount} onClick={() => setPage(pageCount)}
+                className="rounded-md border border-slate-300 bg-white px-2 py-1 hover:bg-slate-50 disabled:opacity-40">
+                Last »
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
