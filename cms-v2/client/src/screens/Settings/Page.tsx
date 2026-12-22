@@ -3,20 +3,22 @@ import { getCurrentUser } from '../../api/client';
 import PageTabs from '../../components/PageTabs';
 import SitemapScreen from '../Sitemap';
 import UserManagement from '../UserManagement';
+import Redirects from './Redirects';
 import SiteCache from './SiteCache';
 import SystemLogs from './SystemLogs';
 
-type Tab = 'logs' | 'cache' | 'sitemap' | 'users';
+type Tab = 'logs' | 'cache' | 'redirects' | 'sitemap' | 'users';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'logs', label: 'Logs' },
   { id: 'cache', label: 'Cache' },
+  { id: 'redirects', label: 'Redirects' },
   { id: 'sitemap', label: 'Sitemap' },
   { id: 'users', label: 'Users' },
 ];
 
 function isTab(value: string | null): value is Tab {
-  return value === 'logs' || value === 'cache' || value === 'sitemap' || value === 'users';
+  return TABS.some(item => item.id === value);
 }
 
 export default function SettingsPage() {
@@ -39,6 +41,7 @@ export default function SettingsPage() {
       <div className="min-h-0 flex-1 overflow-auto">
         {tab === 'logs' ? <SystemLogs /> : null}
         {tab === 'cache' ? <SiteCache /> : null}
+        {tab === 'redirects' ? <Redirects /> : null}
         {tab === 'sitemap' ? <SitemapScreen /> : null}
         {tab === 'users' ? <UserManagement /> : null}
       </div>
