@@ -66,8 +66,13 @@ export interface UpsertSiteUrlInput {
   title?: string;
   isEnabled?: boolean;
   lastmod?: Date | string | null;
-  /** When true, do not overwrite an existing admin `is_enabled` choice. */
+  /**
+   * When true, keep an existing row off only if an admin turned it off in Vault.
+   * A row that is off for any other reason (it was a draft) turns on.
+   */
   preserveEnabled?: boolean;
+  /** The story is a draft: forget an earlier admin choice so its first publish turns it on. */
+  clearAdminDisabled?: boolean;
 }
 
 /** Automatic page name for a public page, or null when the stored name should stay. */
@@ -187,6 +192,7 @@ export async function upsertSiteUrl(input: UpsertSiteUrlInput): Promise<SiteUrlR
   const lastmod = input.lastmod ? new Date(input.lastmod) : null;
   const lastmodIso = lastmod && !Number.isNaN(lastmod.getTime()) ? lastmod.toISOString() : null;
   const preserveEnabled = Boolean(input.preserveEnabled);
+  const clearAdminDisabled = Boolean(input.clearAdminDisabled);
   const isEnabled = input.isEnabled ?? true;
 
   if (storyId != null) {
@@ -204,7 +210,8 @@ export async function upsertSiteUrl(input: UpsertSiteUrlInput): Promise<SiteUrlR
           storyblok_full_slug = ${input.storyblokFullSlug},
           title = CASE WHEN ${title} = '' THEN title ELSE ${title} END,
           tracking_name = CASE WHEN ${assignedName != null} THEN ${assignedName ?? ''} ELSE tracking_name END,
-          is_enabled = CASE WHEN ${preserveEnabled} THEN is_enabled ELSE ${isEnabled} END,
+          is_enabled = CASE WHEN ${preserveEnabled} THEN NOT admin_disabled ELSE ${isEnabled} END,
+          admin_disabled = CASE WHEN ${clearAdminDisabled} THEN FALSE ELSE admin_disabled END,
           lastmod = COALESCE(${lastmodIso}::timestamptz, lastmod),
           updated_at = NOW()
         WHERE storyblok_story_id = ${storyId}
@@ -228,7 +235,8 @@ export async function upsertSiteUrl(input: UpsertSiteUrlInput): Promise<SiteUrlR
         storyblok_story_id = COALESCE(${storyId}, storyblok_story_id),
         title = CASE WHEN ${title} = '' THEN title ELSE ${title} END,
         tracking_name = CASE WHEN ${assignedName != null} THEN ${assignedName ?? ''} ELSE tracking_name END,
-        is_enabled = CASE WHEN ${preserveEnabled} THEN is_enabled ELSE ${isEnabled} END,
+        is_enabled = CASE WHEN ${preserveEnabled} THEN NOT admin_disabled ELSE ${isEnabled} END,
+        admin_disabled = CASE WHEN ${clearAdminDisabled} THEN FALSE ELSE admin_disabled END,
         lastmod = COALESCE(${lastmodIso}::timestamptz, lastmod),
         updated_at = NOW()
       WHERE storyblok_full_slug = ${input.storyblokFullSlug}
@@ -252,7 +260,8 @@ export async function upsertSiteUrl(input: UpsertSiteUrlInput): Promise<SiteUrlR
         storyblok_story_id = COALESCE(${storyId}, storyblok_story_id),
         title = CASE WHEN ${title} = '' THEN title ELSE ${title} END,
         tracking_name = CASE WHEN ${assignedName != null} THEN ${assignedName ?? ''} ELSE tracking_name END,
-        is_enabled = CASE WHEN ${preserveEnabled} THEN is_enabled ELSE ${isEnabled} END,
+        is_enabled = CASE WHEN ${preserveEnabled} THEN NOT admin_disabled ELSE ${isEnabled} END,
+        admin_disabled = CASE WHEN ${clearAdminDisabled} THEN FALSE ELSE admin_disabled END,
         lastmod = COALESCE(${lastmodIso}::timestamptz, lastmod),
         updated_at = NOW()
       WHERE path = ${input.path}
@@ -367,7 +376,7 @@ export async function listTrackingNames(): Promise<Record<string, string>> {
 export async function setSiteUrlEnabled(id: number, isEnabled: boolean): Promise<SiteUrlRecord | null> {
   const rows = await sql`
     UPDATE site_urls
-    SET is_enabled = ${isEnabled}, updated_at = NOW()
+    SET is_enabled = ${isEnabled}, admin_disabled = ${!isEnabled}, updated_at = NOW()
     WHERE id = ${id}
     RETURNING *
   ` as DbRow[];
