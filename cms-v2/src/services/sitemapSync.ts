@@ -72,6 +72,8 @@ export async function upsertFromStoryblokStory(
     isEnabled: !shouldDisable,
     lastmod: lastmodFromStory(story),
     preserveEnabled: options?.preserveEnabled && !shouldDisable && !noIndex,
+    // A draft has nothing an admin could have hidden yet, so its first publish turns it on.
+    clearAdminDisabled: !isPublished(story),
   });
 }
 
