@@ -3,6 +3,7 @@ import { contactEmailRateLimit, contactIpRateLimit } from '../middleware/rateLim
 import { sendErrorAlert } from '../utils/errorAlert';
 import { verifyTurnstileToken } from '../utils/turnstile';
 import { recordSiteLead } from '../models/siteAnalytics';
+import { CONTACT_REPLY_TO, contactAdminEmail, contactConfirmationEmail } from '../services/contactEmails';
 
 const router = Router();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -13,13 +14,6 @@ function allowContactCors(_req: Request, res: Response, next: NextFunction): voi
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept');
   next();
-}
-
-function esc(value: unknown): string {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
 }
 
 function asText(value: unknown): string {
@@ -89,50 +83,9 @@ router.post(
       console.error('[contact] could not store the lead', leadErr instanceof Error ? leadErr.message : leadErr);
     }
 
-    const adminHtml = `<!DOCTYPE html>
-<html><head><meta charset="utf-8"></head><body>
-<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:32px 24px;background:#f9fafb;">
-  <div style="background:#fff;border-radius:10px;padding:28px 32px;border:1px solid #e5e7eb;">
-    <h2 style="color:#204280;margin:0 0 20px;font-size:20px;border-bottom:2px solid #e5e7eb;padding-bottom:14px;">
-      New Enquiry Form Submission
-    </h2>
-    <table style="width:100%;border-collapse:collapse;font-size:14px;">
-      <tr><td style="padding:10px 0;border-bottom:1px solid #f3f4f6;color:#6b7280;width:140px;font-weight:600;vertical-align:top;">First Name</td>
-          <td style="padding:10px 0;border-bottom:1px solid #f3f4f6;color:#262a32;">${esc(firstName)}</td></tr>
-      <tr><td style="padding:10px 0;border-bottom:1px solid #f3f4f6;color:#6b7280;font-weight:600;vertical-align:top;">Last Name</td>
-          <td style="padding:10px 0;border-bottom:1px solid #f3f4f6;color:#262a32;">${esc(lastName) || '&mdash;'}</td></tr>
-      <tr><td style="padding:10px 0;border-bottom:1px solid #f3f4f6;color:#6b7280;font-weight:600;vertical-align:top;">Email</td>
-          <td style="padding:10px 0;border-bottom:1px solid #f3f4f6;"><a href="mailto:${esc(email)}" style="color:#204280;text-decoration:none;">${esc(email)}</a></td></tr>
-      <tr><td style="padding:10px 0;border-bottom:1px solid #f3f4f6;color:#6b7280;font-weight:600;vertical-align:top;">Phone</td>
-          <td style="padding:10px 0;border-bottom:1px solid #f3f4f6;color:#262a32;">${esc(phone) || '&mdash;'}</td></tr>
-      <tr><td style="padding:10px 0;border-bottom:1px solid #f3f4f6;color:#6b7280;font-weight:600;vertical-align:top;">Enquiry</td>
-          <td style="padding:10px 0;border-bottom:1px solid #f3f4f6;color:#262a32;">${esc(enquiry) || '&mdash;'}</td></tr>
-      <tr><td style="padding:10px 0;border-bottom:1px solid #f3f4f6;color:#6b7280;font-weight:600;vertical-align:top;">Message</td>
-          <td style="padding:10px 0;border-bottom:1px solid #f3f4f6;color:#262a32;white-space:pre-wrap;">${esc(comments) || '&mdash;'}</td></tr>
-      ${qualification ? `<tr><td style="padding:10px 0;border-bottom:1px solid #f3f4f6;color:#6b7280;font-weight:600;vertical-align:top;">Qualification</td>
-          <td style="padding:10px 0;border-bottom:1px solid #f3f4f6;color:#262a32;">${esc(qualification)}</td></tr>` : ''}
-      ${howHeard ? `<tr><td style="padding:10px 0;border-bottom:1px solid #f3f4f6;color:#6b7280;font-weight:600;vertical-align:top;">How They Found Us</td>
-          <td style="padding:10px 0;border-bottom:1px solid #f3f4f6;color:#262a32;">${esc(howHeard)}</td></tr>` : ''}
-    </table>
-  </div>
-  <p style="text-align:center;font-size:12px;color:#9ca3af;margin-top:16px;">VLS Online — Course Enquiry System</p>
-</div>
-</body></html>`;
-
-    const tyHtml = `<!DOCTYPE html>
-<html><head><meta charset="utf-8"></head><body>
-<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:32px 24px;background:#f9fafb;">
-  <div style="background:#fff;border-radius:10px;padding:36px 32px;border:1px solid #e5e7eb;text-align:center;">
-    <h2 style="color:#204280;margin:0 0 12px;font-size:22px;font-weight:700;">Thank you, ${esc(firstName)}!</h2>
-    <p style="color:#4b5563;line-height:1.7;margin:0 0 20px;font-size:15px;">
-      We have received your enquiry and will be in touch shortly.
-    </p>
-    ${enquiry ? `<p style="color:#6b7280;font-size:13px;margin:0 0 6px;">Your enquiry: <strong style="color:#262a32;">${esc(enquiry)}</strong></p>` : ''}
-    <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0;">
-    <p style="color:#9ca3af;font-size:12px;margin:0;">VLS Online &mdash; International Professional Qualifications</p>
-  </div>
-</div>
-</body></html>`;
+    const submission = { firstName, lastName, email, phone, enquiry, qualification, comments, howHeard };
+    const admin = contactAdminEmail(submission);
+    const confirmation = contactConfirmationEmail(submission);
 
     const headers = {
       Authorization: `Bearer ${apiKey}`,
@@ -148,8 +101,8 @@ router.post(
             from: { email: 'noreply@vls-online.com', name: 'VLS Online Website' },
             to: adminTo.map(item => ({ email: item })),
             reply_to: { email, name: fullName },
-            subject: 'Enquiry Form Submission',
-            html: adminHtml,
+            subject: admin.subject,
+            html: admin.html,
           }),
         }),
         fetch(MS_URL, {
@@ -158,8 +111,10 @@ router.post(
           body: JSON.stringify({
             from: { email: 'noreply@vls-online.com', name: 'VLS Online' },
             to: [{ email, name: fullName }],
-            subject: 'Thank you for your enquiry \u2014 VLS Online',
-            html: tyHtml,
+            reply_to: { email: CONTACT_REPLY_TO, name: 'VLS Online' },
+            subject: confirmation.subject,
+            html: confirmation.html,
+            text: confirmation.text,
           }),
         }),
       ]);
