@@ -125,6 +125,8 @@ export function renderBrandedEmail(input: {
   title: string;
   preheader?: string;
   bodyHtml: string;
+  /** Replaces the small print under the card (links, copyright). */
+  footerHtml?: string;
 }): string {
   const preheader = input.preheader
     ? `<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">${esc(input.preheader)}</div>`
@@ -188,9 +190,9 @@ export function renderBrandedEmail(input: {
             </td>
           </tr>
         </table>
-        <p style="margin:16px 0 0;font-family:${BRAND.font};font-size:11px;line-height:1.5;color:${BRAND.muted};text-align:center;">
+        ${input.footerHtml ?? `<p style="margin:16px 0 0;font-family:${BRAND.font};font-size:11px;line-height:1.5;color:${BRAND.muted};text-align:center;">
           This email was sent by Vertex Learning Solutions (VLS Online).
-        </p>
+        </p>`}
       </td>
     </tr>
   </table>
