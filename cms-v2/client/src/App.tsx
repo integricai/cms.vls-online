@@ -56,6 +56,7 @@ import SplitScreenSections from './screens/SplitScreenSections';
 import VerticalCards from './screens/VerticalCards';
 import GradientBannerSection from './screens/GradientBannerSection';
 import PageDescWithMenu from './screens/PageDescWithMenu';
+import Help from './screens/Help';
 
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -106,6 +107,7 @@ function RequireOps({ children }: { children: React.ReactNode }) {
 function AnalystPath({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
   const role = getCurrentUser()?.role;
+  if (pathname === '/help') return <>{children}</>;
   if (role === 'tutor') {
     return pathname === '/webinars' ? <>{children}</> : <Navigate to="/webinars" replace />;
   }
@@ -226,6 +228,7 @@ export default function App() {
           <Route path="/webinars"         element={<RequireWebinars><Webinars /></RequireWebinars>} />
           <Route path="/google-conversions" element={<RequireOps><GoogleConversions /></RequireOps>} />
           <Route path="/health-check" element={<RequireOps><HealthCheck /></RequireOps>} />
+          <Route path="/help"             element={<Help />} />
           <Route path="/billing/custom-offer" element={<Navigate to="/payments?tab=custom-offer" replace />} />
           <Route path="/billing/offers"       element={<Navigate to="/sales?tab=sales" replace />} />
           <Route path="/settings/courses" element={<Navigate to="/courses" replace />} />
