@@ -121,6 +121,13 @@ function MenuIcon({ name }: { name: string }) {
       </svg>
     );
   }
+  if (name === 'Help') {
+    return (
+      <svg viewBox="0 0 20 20" fill="currentColor" className={common}>
+        <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zM8.94 6.94a1.5 1.5 0 112.12 2.12c-.2.2-.43.35-.62.48-.43.3-.94.66-.94 1.46a.75.75 0 001.5 0c0-.03.01-.06.3-.27.25-.17.6-.4.92-.73a3 3 0 10-4.24-4.24.75.75 0 001.06 1.06zM10 15a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
+      </svg>
+    );
+  }
   if (name === 'Google Conversions') {
     return (
       <svg viewBox="0 0 20 20" fill="currentColor" className={common}>
@@ -182,6 +189,10 @@ export default function Sidebar({ isOpen, onClose }: Props) {
       </nav>
 
       <div className="min-w-[256px] border-t border-slate-700 px-2 py-3">
+        <NavLink to="/help" className={({ isActive }) => linkClass(isActive)}>
+          <MenuIcon name="Help" />
+          Help
+        </NavLink>
         {showSettings ? (
           <NavLink to="/settings" end className={({ isActive }) => linkClass(isActive)}>
             <MenuIcon name="Settings" />
