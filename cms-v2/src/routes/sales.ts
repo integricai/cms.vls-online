@@ -22,7 +22,8 @@ import { saleCategoryAssignsTutor } from '../services/saleCategory';
 import { sendStudentRefundConfirmation } from '../services/paymentEmails';
 import { getPaymentRefundProvider } from '../services/payments/registry';
 import { revokeZenlerAccessForRefundedOrder } from '../services/zenlerEnrollmentEnsure';
-import { buildSalesDashboard } from '../services/salesDashboard';
+import { buildSalesDashboard, buildSalesOverviewReport } from '../services/salesDashboard';
+import { isOverviewRange } from '../../shared/salesOverview';
 import { getUsdRates } from '../services/fxRates';
 import { countMissingStripeFees, syncStripeFees } from '../services/stripeSettlement';
 import { isDashboardRange, isIsoDate } from '../../shared/salesFormat';
@@ -134,6 +135,25 @@ router.get('/dashboard', requireRole('admin'), async (req, res, next) => {
     const requested = String(req.query.range ?? 'this_month');
     const range = isDashboardRange(requested) ? requested : 'this_month';
     return res.json({ ok: true, data: await buildSalesDashboard(range) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/overview', requireRole('admin'), async (req, res, next) => {
+  try {
+    const requested = String(req.query.range ?? 'this_month');
+    const range = isOverviewRange(requested) ? requested : 'this_month';
+    let custom: { start: string; end: string } | null = null;
+    if (range === 'custom') {
+      const from = String(req.query.from ?? '').trim();
+      const to = String(req.query.to ?? '').trim();
+      if (!isIsoDate(from) || !isIsoDate(to) || from > to) {
+        return res.status(400).json({ ok: false, error: 'Pick a start date on or before the end date' });
+      }
+      custom = { start: from, end: to };
+    }
+    return res.json({ ok: true, data: await buildSalesOverviewReport(range, custom) });
   } catch (err) {
     next(err);
   }

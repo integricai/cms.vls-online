@@ -12,7 +12,17 @@ import {
   type DashboardRange,
 } from '../../shared/salesFormat';
 import { getUsdRates } from './fxRates';
-import { listRecentSalesActivity, listSalesDayTotals, type SalesDayTotal } from '../models/salesDashboard';
+import { countAbandonedCheckouts, listNewStudentDays, listRecentSalesActivity, listSalesDayTotals, type SalesDayTotal } from '../models/salesDashboard';
+import { listSales } from '../models/sale';
+import {
+  buildSalesOverview,
+  overviewPeriod,
+  previousPeriod,
+  saleDay,
+  type OverviewRange,
+  type Period,
+  type SalesOverview,
+} from '../../shared/salesOverview';
 import { countSiteVisitors, listSiteLeadEmails } from '../models/siteAnalytics';
 import { listZenlerFunnelLeadEmails } from './zenlerApi';
 
@@ -169,4 +179,32 @@ export async function buildSalesDashboard(range: DashboardRange, now = new Date(
       sessionYear: row.sessionYear,
     })),
   };
+}
+
+/** Checkout follow-ups were only recorded from this day. */
+const ABANDONED_FROM = '2026-11-19';
+
+export async function buildSalesOverviewReport(range: OverviewRange, custom: Period | null, now = new Date()): Promise<SalesOverview> {
+  const today = londonToday(now);
+  const period = overviewPeriod(range, today, custom);
+  const previous = previousPeriod(range, period);
+
+  const [sales, rates, newStudentsByDay, abandoned] = await Promise.all([
+    listSales({ fromDate: previous.start, toDate: period.end, environment: 'production' }),
+    getUsdRates(),
+    listNewStudentDays(previous.start, period.end),
+    period.end >= ABANDONED_FROM
+      ? countAbandonedCheckouts(period.start < ABANDONED_FROM ? ABANDONED_FROM : period.start, period.end)
+      : Promise.resolve(null),
+  ]);
+
+  const figures = buildSalesOverview({ range, period, previous, sales, rates, newStudentsByDay, abandoned });
+  const recentOrders = sales
+    .filter(sale => {
+      const day = saleDay(sale);
+      return day >= period.start && day <= period.end;
+    })
+    .sort((a, b) => new Date(b.soldAt).getTime() - new Date(a.soldAt).getTime() || b.id - a.id)
+    .slice(0, 6);
+  return { ...figures, recentOrders };
 }

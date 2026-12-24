@@ -1,10 +1,15 @@
 import { Navigate, useSearchParams } from 'react-router-dom';
-import PageTabs from '../../components/PageTabs';
 import DashboardTab from './DashboardTab';
 import ReportsTab from './ReportsTab';
-import SalesTab from './SalesTab';
+import TransactionsTab from './TransactionsTab';
 
-type SalesTabId = 'dashboard' | 'sales' | 'reports';
+type SalesTabId = 'dashboard' | 'transactions' | 'reports';
+
+const TABS: Array<{ id: SalesTabId; label: string }> = [
+  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'transactions', label: 'Transactions' },
+  { id: 'reports', label: 'Reports' },
+];
 
 const MOVED_TABS: Record<string, string> = {
   'custom-offer': '/payments?tab=custom-offer',
@@ -19,29 +24,45 @@ export default function Sales() {
     return <Navigate to={MOVED_TABS[requested]} replace />;
   }
 
-  const tab: SalesTabId = requested === 'sales' || requested === 'reports' ? requested : 'dashboard';
+  // ?tab=sales is the old name of the Transactions tab; old links still land there.
+  const tab: SalesTabId = requested === 'transactions' || requested === 'sales'
+    ? 'transactions'
+    : requested === 'reports'
+      ? 'reports'
+      : 'dashboard';
 
-  function setTab(next: string) {
+  function setTab(next: SalesTabId) {
     const params = new URLSearchParams();
     if (next !== 'dashboard') params.set('tab', next);
     setSearchParams(params, { replace: true });
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <PageTabs
-        tabs={[
-          { id: 'dashboard', label: 'Dashboard' },
-          { id: 'sales', label: 'Sales' },
-          { id: 'reports', label: 'Reports' },
-        ]}
-        value={tab}
-        onChange={setTab}
-      />
-      <div className="min-h-0 flex-1 overflow-hidden">
+    <div className="h-full overflow-auto bg-slate-50 text-slate-900">
+      <div className="flex flex-col gap-[18px] px-7 pb-10 pt-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="m-0 text-2xl font-bold">Sales</h1>
+          <nav aria-label="Sales sections" className="flex gap-1 rounded-[10px] bg-slate-200 p-1">
+            {TABS.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={tab === item.id ? 'page' : undefined}
+                onClick={() => setTab(item.id)}
+                className={`rounded-[7px] px-3.5 py-[7px] text-[13.5px] font-semibold transition ${
+                  tab === item.id
+                    ? 'bg-white text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.12)]'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+        </div>
         {tab === 'dashboard' ? <DashboardTab /> : null}
-        {tab === 'sales' ? <SalesTab /> : null}
-        {tab === 'reports' ? <ReportsTab /> : null}
+        {tab === 'transactions' ? <TransactionsTab /> : null}
+        {tab === 'reports' ? <div className="-mx-7 -mb-10"><ReportsTab /></div> : null}
       </div>
     </div>
   );

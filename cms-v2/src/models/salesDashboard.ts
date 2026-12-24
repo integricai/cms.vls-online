@@ -193,3 +193,71 @@ export async function listRecentSalesActivity(limit: number, includeRefunded: bo
     sessionYear: row.session_year ?? null,
   }));
 }
+
+/** London day → live customers whose first paid, unrefunded sale was that day. */
+export async function listNewStudentDays(startDate: string, endDate: string): Promise<Record<string, number>> {
+  const rows = await sql`
+    WITH firsts AS (
+      SELECT s.customer_id, MIN(s.sold_at) AS first_sold_at
+      FROM sales s
+      JOIN payment_orders po ON po.id = s.payment_order_id
+      WHERE po.checkout_environment = 'production'
+        AND COALESCE(po.status, 'Paid') <> 'Refunded'
+      GROUP BY s.customer_id
+    )
+    SELECT (first_sold_at AT TIME ZONE 'Europe/London')::date AS first_on, COUNT(*)::int AS student_count
+    FROM firsts
+    WHERE (first_sold_at AT TIME ZONE 'Europe/London')::date >= CAST(${startDate} AS date)
+      AND (first_sold_at AT TIME ZONE 'Europe/London')::date <= CAST(${endDate} AS date)
+    GROUP BY 1
+  `;
+  const days: Record<string, number> = {};
+  for (const row of rows as Array<{ first_on: unknown; student_count: number }>) {
+    days[dayKey(row.first_on)] = Number(row.student_count);
+  }
+  return days;
+}
+
+export interface AbandonedCheckoutCounts {
+  started: number;
+  notPaid: number;
+  reminded: number;
+  recovered: number;
+}
+
+/**
+ * Live course checkouts opened in the period (one per email and course), the unpaid ones
+ * the follow-up emails picked up, how many were sent a reminder, and how many then paid.
+ */
+export async function countAbandonedCheckouts(startDate: string, endDate: string): Promise<AbandonedCheckoutCounts> {
+  const [startedRows, followupRows] = await Promise.all([
+    sql`
+      SELECT COUNT(DISTINCT COALESCE(
+        lower(trim(COALESCE(po.provider_customer_email, po.stripe_customer_email, po.student_email))) || ':' || po.course_id,
+        'order:' || po.id
+      ))::int AS started
+      FROM payment_orders po
+      WHERE po.checkout_environment = 'production'
+        AND po.course_id IS NOT NULL
+        AND (po.created_at AT TIME ZONE 'Europe/London')::date >= CAST(${startDate} AS date)
+        AND (po.created_at AT TIME ZONE 'Europe/London')::date <= CAST(${endDate} AS date)
+    `,
+    sql`
+      SELECT
+        COUNT(*)::int AS not_paid,
+        COUNT(*) FILTER (WHERE f.followup_1_sent_at IS NOT NULL)::int AS reminded,
+        COUNT(*) FILTER (WHERE f.stop_reason = 'purchased')::int AS recovered
+      FROM checkout_followups f
+      WHERE (f.abandoned_at AT TIME ZONE 'Europe/London')::date >= CAST(${startDate} AS date)
+        AND (f.abandoned_at AT TIME ZONE 'Europe/London')::date <= CAST(${endDate} AS date)
+    `,
+  ]);
+  const started = (startedRows as Array<{ started: number }>)[0];
+  const followups = (followupRows as Array<{ not_paid: number; reminded: number; recovered: number }>)[0];
+  return {
+    started: Number(started?.started ?? 0),
+    notPaid: Number(followups?.not_paid ?? 0),
+    reminded: Number(followups?.reminded ?? 0),
+    recovered: Number(followups?.recovered ?? 0),
+  };
+}
