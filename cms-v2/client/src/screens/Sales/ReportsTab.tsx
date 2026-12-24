@@ -103,6 +103,12 @@ function dollarTotals(
   return { gross: gross.usd, net: net.usd, missingCurrencies };
 }
 
+/** London calendar day of the sale as YYYY-MM-DD, which Excel and Google Sheets read as a date. */
+function saleDate(sale: SaleListItem): string {
+  const sold = sale.soldAt instanceof Date ? sale.soldAt : new Date(sale.soldAt);
+  return Number.isNaN(sold.getTime()) ? '' : londonToday(sold);
+}
+
 function reportFields(sale: SaleListItem): string[] {
   return [
     sale.customerEmail ?? '',
@@ -115,6 +121,7 @@ function reportFields(sale: SaleListItem): string[] {
 
 function downloadReport(rows: SaleListItem[], from: string, to: string) {
   const header = [
+    'Date',
     'SaleId',
     'StripeId',
     'User Name',
@@ -129,6 +136,7 @@ function downloadReport(rows: SaleListItem[], from: string, to: string) {
     'Net Payment $',
   ];
   const lines = rows.map(sale => [
+    saleDate(sale),
     String(sale.id),
     sale.providerPaymentId ?? sale.stripePaymentIntentId ?? '',
     customerName(sale),
@@ -280,7 +288,7 @@ export default function ReportsTab() {
 
   const visibleSales = sales.filter(sale => matchesSaleReportQuery(appliedQuery, reportFields(sale)));
   const totals = dollarTotals(visibleSales, usdRates);
-  const columnCount = 13;
+  const columnCount = 14;
 
   return (
     <div className="h-full overflow-auto">
@@ -407,6 +415,7 @@ export default function ReportsTab() {
         <table className="w-full min-w-[1480px] text-left text-xs">
           <thead className="bg-slate-50 text-slate-500">
             <tr>
+              <th className="px-3 py-2">Date</th>
               <th className="px-3 py-2">SaleId</th>
               <th className="px-3 py-2">StripeId</th>
               <th className="px-3 py-2">User name</th>
@@ -434,6 +443,7 @@ export default function ReportsTab() {
               const paymentUrl = processorPaymentUrl(sale);
               return (
                 <tr key={sale.id} className="border-t border-slate-100 align-top">
+                  <td className="px-3 py-2 whitespace-nowrap" title={saleDate(sale)}>{formatDisplayDate(sale.soldAt)}</td>
                   <td className="px-3 py-2 font-medium text-slate-800">{sale.id}</td>
                   <td className="px-3 py-2">
                     {paymentId && paymentUrl ? (
@@ -455,7 +465,6 @@ export default function ReportsTab() {
                   <td className="px-3 py-2">{sale.courseName || `Course #${sale.courseId}`}</td>
                   <td className="px-3 py-2 whitespace-nowrap">
                     {saleListSessionLabel(sale.durationDays, sale.expiryDate, sale.paymentReason)}
-                    <div className="text-[11px] text-slate-400">Sold {formatDisplayDate(sale.soldAt)}</div>
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap" title={sale.countryCode ?? undefined}>
                     {countryLabel(sale.countryCode)}
