@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
-import type { SaleListItem, SalesFeeSyncResult, Tutor } from '../../../../shared/types';
+import type { Course, SaleListItem, SalesFeeSyncResult, Tutor } from '../../../../shared/types';
+import {
+  NO_COURSE_KEY,
+  REPORT_GROUP_OPTIONS,
+  groupSalesForReport,
+  isReportGroupBy,
+  saleCourseKey,
+  saleCourseLabel,
+  type ReportGroup,
+  type ReportGroupBy,
+} from '../../../../shared/salesReportGroups';
+import CourseMultiSelect, { type CourseOption } from './CourseMultiSelect';
 import {
   formatDisplayDate,
   formatPlainAmount,
@@ -119,7 +130,45 @@ function reportFields(sale: SaleListItem): string[] {
   ];
 }
 
-function downloadReport(rows: SaleListItem[], from: string, to: string) {
+function reportFileStem(from: string, to: string): string {
+  return from && to ? `${from}-to-${to}` : 'all-time';
+}
+
+function saveCsv(content: string, fileName: string) {
+  const blob = new Blob([`\uFEFF${content}`], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+const GROUP_HEADINGS: Record<ReportGroupBy, string> = { course: 'Course', day: 'Date', month: 'Month' };
+
+function groupTotals(groups: Array<ReportGroup<SaleListItem>>) {
+  return groups.reduce(
+    (sum, group) => ({ count: sum.count + group.count, gross: sum.gross + group.grossUsd, fee: sum.fee + group.feeUsd, net: sum.net + group.netUsd }),
+    { count: 0, gross: 0, fee: 0, net: 0 },
+  );
+}
+
+/** The grouped summary as a spreadsheet. Days are YYYY-MM-DD and months YYYY-MM, so Excel sorts them. */
+function downloadSummary(groups: Array<ReportGroup<SaleListItem>>, groupBy: ReportGroupBy, from: string, to: string) {
+  const header = [GROUP_HEADINGS[groupBy], 'No of sales', 'Total sales $', 'Stripe/PayPal fees $', 'Net $'];
+  const lines = groups.map(group => [
+    groupBy === 'course' ? group.label : group.key,
+    String(group.count),
+    group.grossUsd.toFixed(2),
+    group.feeUsd.toFixed(2),
+    group.netUsd.toFixed(2),
+  ].map(csvCell).join(','));
+  const total = groupTotals(groups);
+  lines.push(['Total', String(total.count), total.gross.toFixed(2), total.fee.toFixed(2), total.net.toFixed(2)].map(csvCell).join(','));
+  saveCsv(`${header.join(',')}\n${lines.join('\n')}`, `revenue-by-${groupBy}-${reportFileStem(from, to)}.csv`);
+}
+
+function downloadReport(rows: SaleListItem[], from: string, to: string, suffix = '') {
   const header = [
     'Date',
     'SaleId',
@@ -150,13 +199,11 @@ function downloadReport(rows: SaleListItem[], from: string, to: string) {
     formatMoney(sale.processorFee, sale.settlementCurrency || sale.currency),
     formatPlainAmount(sale.netAmount),
   ].map(csvCell).join(','));
-  const blob = new Blob([`\uFEFF${header.join(',')}\n${lines.join('\n')}`], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = from && to ? `report-${from}-to-${to}.csv` : 'report-all-time.csv';
-  link.click();
-  URL.revokeObjectURL(url);
+  saveCsv(`${header.join(',')}\n${lines.join('\n')}`, `report-${reportFileStem(from, to)}${suffix}.csv`);
+}
+
+function fileSafe(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
 }
 
 function openingRange(): { from: string; to: string } {
@@ -173,6 +220,13 @@ export default function ReportsTab() {
   const [appliedFrom, setAppliedFrom] = useState(opening.from);
   const [appliedTo, setAppliedTo] = useState(opening.to);
   const [appliedQuery, setAppliedQuery] = useState('');
+  const [draftCourses, setDraftCourses] = useState<string[]>([]);
+  const [appliedCourses, setAppliedCourses] = useState<string[]>([]);
+  const [draftGroupBy, setDraftGroupBy] = useState<ReportGroupBy>('day');
+  const [appliedGroupBy, setAppliedGroupBy] = useState<ReportGroupBy>('day');
+  const [drillKey, setDrillKey] = useState<string | null>(null);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const detailsRef = useRef<HTMLDivElement>(null);
   const [usdRates, setUsdRates] = useState<Record<string, number> | null>(null);
   const [sales, setSales] = useState<SaleListItem[]>([]);
   const [tutors, setTutors] = useState<Tutor[]>([]);
@@ -229,11 +283,25 @@ export default function ReportsTab() {
     void loadData(appliedFrom, appliedTo);
   }, [appliedFrom, appliedTo]);
 
+  useEffect(() => {
+    api.get<Course[]>('/courses')
+      .then(list => setCourses(list ?? []))
+      .catch(() => setCourses([]));
+  }, []);
+
   function runReport() {
     if (draftFrom !== appliedFrom || draftTo !== appliedTo) setLoading(true);
     setAppliedFrom(draftFrom);
     setAppliedTo(draftTo);
     setAppliedQuery(draftQuery);
+    setAppliedCourses(draftCourses);
+    setAppliedGroupBy(draftGroupBy);
+    setDrillKey(null);
+  }
+
+  function openGroup(key: string) {
+    setDrillKey(key);
+    window.requestAnimationFrame(() => detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
   async function assignTutor(saleId: number) {
@@ -286,8 +354,16 @@ export default function ReportsTab() {
     return linked.length > 0 ? linked : tutors;
   }
 
-  const visibleSales = sales.filter(sale => matchesSaleReportQuery(appliedQuery, reportFields(sale)));
+  const courseOptions = buildCourseOptions(courses, sales);
+  const courseFilter = new Set(appliedCourses);
+  const visibleSales = sales.filter(sale =>
+    (courseFilter.size === 0 || courseFilter.has(saleCourseKey(sale)))
+    && matchesSaleReportQuery(appliedQuery, reportFields(sale)));
   const totals = dollarTotals(visibleSales, usdRates);
+  const groups = groupSalesForReport(visibleSales, appliedGroupBy, usdRates);
+  const drillGroup = drillKey == null ? null : groups.find(group => group.key === drillKey) ?? null;
+  const detailSales = drillGroup ? drillGroup.sales : visibleSales;
+  const groupMissing = [...new Set(groups.flatMap(group => group.missingCurrencies))].sort();
   const columnCount = 14;
 
   return (
@@ -357,6 +433,24 @@ export default function ReportsTab() {
               }}
             />
           </label>
+          <div className="min-w-[18rem] flex-[2] text-xs font-semibold text-slate-600">
+            Course
+            <CourseMultiSelect options={courseOptions} selected={draftCourses} onChange={setDraftCourses} />
+          </div>
+          <label className="text-xs font-semibold text-slate-600">
+            Group by
+            <select
+              className="input mt-1 w-auto"
+              value={draftGroupBy}
+              onChange={event => {
+                if (isReportGroupBy(event.target.value)) setDraftGroupBy(event.target.value);
+              }}
+            >
+              {REPORT_GROUP_OPTIONS.map(option => (
+                <option key={option.id} value={option.id}>{option.label}</option>
+              ))}
+            </select>
+          </label>
           <label className="min-w-[16rem] flex-1 text-xs font-semibold text-slate-600">
             Email, course, country, or session
             <input
@@ -368,15 +462,7 @@ export default function ReportsTab() {
             />
           </label>
           <button type="submit" className="btn-primary">
-            Go
-          </button>
-          <button
-            type="button"
-            className="btn-primary"
-            disabled={loading || visibleSales.length === 0}
-            onClick={() => downloadReport(visibleSales, appliedFrom, appliedTo)}
-          >
-            Download
+            Run report
           </button>
           {syncingFees ? <span className="pb-2 text-xs text-slate-500">Updating Stripe fees…</span> : null}
           <div className="ml-auto flex flex-wrap justify-end gap-3">
@@ -403,11 +489,113 @@ export default function ReportsTab() {
         {error ? <div className="mb-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div> : null}
         {message ? <div className="mb-4 rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{message}</div> : null}
 
-        <h2 className="mb-2 text-sm font-semibold text-slate-800">Sales</h2>
-        {renderSalesTable(visibleSales, 'No live sales match this report.')}
+        {renderGroupTable()}
+
+        <div ref={detailsRef} className="mb-2 mt-6 flex scroll-mt-4 flex-wrap items-center gap-3">
+          <h2 className="text-sm font-semibold text-slate-800">
+            {drillGroup ? `Sales: ${drillGroup.label} (${drillGroup.count})` : 'All sales in this report'}
+          </h2>
+          {drillGroup ? (
+            <button type="button" className="text-xs font-semibold text-blue-600 hover:underline" onClick={() => setDrillKey(null)}>
+              Show all sales
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="btn-primary ml-auto text-xs"
+            disabled={loading || detailSales.length === 0}
+            onClick={() => downloadReport(
+              detailSales,
+              appliedFrom,
+              appliedTo,
+              drillGroup ? `-${fileSafe(drillGroup.label)}` : '',
+            )}
+          >
+            Export sales (CSV)
+          </button>
+        </div>
+        {renderSalesTable(detailSales, drillGroup ? 'No sales in this group.' : 'No live sales match this report.')}
       </div>
     </div>
   );
+
+  function renderGroupTable() {
+    const total = groupTotals(groups);
+    return (
+      <div>
+        <div className="mb-2 flex flex-wrap items-center gap-3">
+          <h2 className="text-sm font-semibold text-slate-800">Revenue by {GROUP_HEADINGS[appliedGroupBy].toLowerCase()}</h2>
+          <span className="text-[11px] text-slate-500">Click a number of sales to see those sales. Refunds are not counted.</span>
+          <button
+            type="button"
+            className="btn-primary ml-auto text-xs"
+            disabled={loading || groups.length === 0}
+            onClick={() => downloadSummary(groups, appliedGroupBy, appliedFrom, appliedTo)}
+          >
+            Export summary (CSV)
+          </button>
+        </div>
+        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+          <table className="w-full min-w-[720px] text-left text-xs">
+            <thead className="bg-slate-50 text-slate-500">
+              <tr>
+                <th className="px-3 py-2">{GROUP_HEADINGS[appliedGroupBy]}</th>
+                <th className="px-3 py-2 text-right">No of sales</th>
+                <th className="px-3 py-2 text-right">Total sales $</th>
+                <th className="px-3 py-2 text-right">Stripe/PayPal fees $</th>
+                <th className="px-3 py-2 text-right">Net $</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading && (
+                <tr><td colSpan={5} className="px-3 py-6 text-center text-slate-500">Loading…</td></tr>
+              )}
+              {!loading && groups.length === 0 && (
+                <tr><td colSpan={5} className="px-3 py-6 text-center text-slate-500">No paid sales match this report.</td></tr>
+              )}
+              {!loading && groups.map(group => (
+                <tr key={group.key} className={`border-t border-slate-100 ${drillKey === group.key ? 'bg-blue-50' : ''}`}>
+                  <td className="px-3 py-2 text-slate-800">{group.label}</td>
+                  <td className="px-3 py-2 text-right">
+                    <button
+                      type="button"
+                      className="font-semibold text-blue-600 hover:underline"
+                      title={`See the ${group.count} sale${group.count === 1 ? '' : 's'} for ${group.label}`}
+                      onClick={() => openGroup(group.key)}
+                    >
+                      {group.count}
+                    </button>
+                  </td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap">{formatMoney(group.grossUsd, 'USD')}</td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap">{formatMoney(group.feeUsd, 'USD')}</td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap">{formatMoney(group.netUsd, 'USD')}</td>
+                </tr>
+              ))}
+            </tbody>
+            {!loading && groups.length > 1 ? (
+              <tfoot className="border-t border-slate-200 bg-slate-50 font-semibold text-slate-800">
+                <tr>
+                  <td className="px-3 py-2">Total</td>
+                  <td className="px-3 py-2 text-right">{total.count}</td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap">{formatMoney(total.gross, 'USD')}</td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap">{formatMoney(total.fee, 'USD')}</td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap">{formatMoney(total.net, 'USD')}</td>
+                </tr>
+              </tfoot>
+            ) : null}
+          </table>
+        </div>
+        {!loading && groupMissing.length > 0 ? (
+          <p className="mt-1 text-[11px] text-amber-700">
+            No dollar rate for {groupMissing.join(', ')}, so those amounts are not in the dollar figures yet.
+          </p>
+        ) : null}
+        {!loading && syncingFees ? (
+          <p className="mt-1 text-[11px] text-slate-500">Fees and net fill in as Stripe fees are read.</p>
+        ) : null}
+      </div>
+    );
+  }
 
   function renderSalesTable(rows: SaleListItem[], emptyLabel: string) {
     return (
@@ -526,4 +714,19 @@ export default function ReportsTab() {
       </div>
     );
   }
+}
+
+/** Every course for the picker, plus payment orders and any sold course no longer in the list. */
+function buildCourseOptions(courses: Course[], sales: SaleListItem[]): CourseOption[] {
+  const byKey = new Map<string, string>();
+  for (const course of courses) byKey.set(String(course.id), course.name || `Course #${course.id}`);
+  for (const sale of sales) {
+    const key = saleCourseKey(sale);
+    if (key !== NO_COURSE_KEY && !byKey.has(key)) byKey.set(key, saleCourseLabel(sale));
+  }
+  const options = [...byKey.entries()]
+    .map(([key, label]) => ({ key, label }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  options.push({ key: NO_COURSE_KEY, label: saleCourseLabel({ courseId: null, courseName: null }) });
+  return options;
 }

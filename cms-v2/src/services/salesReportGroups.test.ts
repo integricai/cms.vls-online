@@ -1,0 +1,65 @@
+import assert from 'assert';
+import {
+  dayLabel,
+  groupSalesForReport,
+  monthLabel,
+  type GroupableSale,
+} from '../../shared/salesReportGroups';
+
+function sale(overrides: Partial<GroupableSale>): GroupableSale {
+  return {
+    id: 1,
+    soldAt: '2026-12-24T10:00:00Z',
+    courseId: 10,
+    courseName: 'ACCA FM',
+    paymentReason: null,
+    amount: 100,
+    currency: 'USD',
+    processorFee: 3,
+    netAmount: 97,
+    settlementCurrency: 'USD',
+    paymentStatus: 'Paid',
+    ...overrides,
+  };
+}
+
+const rows: GroupableSale[] = [
+  sale({ id: 1 }),
+  sale({ id: 2, soldAt: '2026-12-24T23:30:00Z' }), // 23:30 UTC is still 24 Dec in London in winter
+  sale({ id: 3, soldAt: '2026-11-03T09:00:00Z', courseId: 20, courseName: 'CIMA E1', amount: 50, processorFee: null, netAmount: null, settlementCurrency: null }),
+  sale({ id: 4, paymentStatus: 'Refunded' }),
+  sale({ id: 5, courseId: null, courseName: null, amount: 200, currency: 'GBP', processorFee: 5, netAmount: 195, settlementCurrency: 'GBP' }),
+];
+const rates = { GBP: 0.8 };
+
+// Day: newest first, refunds left out, London days
+const byDay = groupSalesForReport(rows, 'day', rates);
+assert.deepStrictEqual(byDay.map(g => [g.key, g.count]), [['2026-12-24', 3], ['2026-11-03', 1]]);
+assert.strictEqual(byDay[0].label, '24 Dec 2026');
+assert.strictEqual(byDay[0].grossUsd, 450); // 100 + 100 + 200 GBP / 0.8
+assert.strictEqual(byDay[0].feeUsd, 12.25);
+assert.strictEqual(byDay[0].netUsd, 437.75);
+assert.deepStrictEqual(byDay[0].sales.map(s => s.id), [1, 2, 5]);
+
+// Month
+const byMonth = groupSalesForReport(rows, 'month', rates);
+assert.deepStrictEqual(byMonth.map(g => [g.label, g.count]), [['December 2026', 3], ['November 2026', 1]]);
+
+// Course: highest gross first, payment orders grouped together
+const byCourse = groupSalesForReport(rows, 'course', rates);
+assert.deepStrictEqual(byCourse.map(g => [g.key, g.label, g.count]), [
+  ['none', 'Payment orders (no course)', 1],
+  ['10', 'ACCA FM', 2],
+  ['20', 'CIMA E1', 1],
+]);
+assert.strictEqual(byCourse[2].feeUsd, 0);
+
+// Missing dollar rate is reported, not guessed
+const noRate = groupSalesForReport([sale({ currency: 'ZAR', settlementCurrency: 'USD' })], 'day', {});
+assert.deepStrictEqual(noRate[0].missingCurrencies, ['ZAR']);
+assert.strictEqual(noRate[0].grossUsd, 0);
+
+assert.strictEqual(dayLabel('2026-01-05'), '5 Jan 2026');
+assert.strictEqual(monthLabel('2026-09'), 'September 2026');
+
+console.log('salesReportGroups tests passed');
