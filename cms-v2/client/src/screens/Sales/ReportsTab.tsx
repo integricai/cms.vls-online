@@ -382,7 +382,7 @@ export default function ReportsTab() {
             runReport();
           }}
         >
-          <label className="text-xs font-semibold text-slate-600">
+          <label className="flex flex-col text-xs font-semibold text-slate-600">
             Range
             <select
               className="input mt-1 w-auto"
@@ -405,7 +405,7 @@ export default function ReportsTab() {
               ))}
             </select>
           </label>
-          <label className="text-xs font-semibold text-slate-600">
+          <label className="flex flex-col text-xs font-semibold text-slate-600">
             Start date
             <input
               type="date"
@@ -419,7 +419,7 @@ export default function ReportsTab() {
               }}
             />
           </label>
-          <label className="text-xs font-semibold text-slate-600">
+          <label className="flex flex-col text-xs font-semibold text-slate-600">
             End date
             <input
               type="date"
@@ -437,7 +437,7 @@ export default function ReportsTab() {
             Course
             <CourseMultiSelect options={courseOptions} selected={draftCourses} onChange={setDraftCourses} />
           </div>
-          <label className="text-xs font-semibold text-slate-600">
+          <label className="flex flex-col text-xs font-semibold text-slate-600">
             Group by
             <select
               className="input mt-1 w-auto"

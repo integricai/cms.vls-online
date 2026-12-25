@@ -485,7 +485,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     summary: 'Revenue dashboard, every transaction, and downloadable reports.',
     path: '/sales',
     access: 'admin',
-    keywords: 'sales revenue gross net refunds orders dashboard transactions reports export csv stripe paypal fees',
+    keywords: 'sales revenue gross net refunds orders dashboard transactions reports export csv stripe paypal fees group by course day month revenue report',
     body: () => (
       <>
         <H>Dashboard</H>
@@ -500,9 +500,33 @@ export const HELP_ARTICLES: HelpArticle[] = [
         <H>Transactions</H>
         <Shot src="sales-transactions" alt="Transactions list with filters (figures blurred)" />
         <P>Every order, with filters for period, category, status and payment provider. Search by name, email, course or payment id.</P>
-        <H>Reports</H>
-        <Shot src="sales-reports" alt="Reports with date range, search and Download (figures blurred)" />
-        <P>Choose a date range and an optional search (email, course, country or session), click <UI>Go</UI>, then <UI>Download</UI> for a spreadsheet.</P>
+        <H id="reports">Reports</H>
+        <P>Revenue for any period, for all courses or only the ones you pick, totalled by course, by day or by month.</P>
+        <Shot src="sales-reports" alt="Reports with range, course, group by and the revenue table (figures blurred)" />
+        <Steps>
+          <li>Pick a <UI>Range</UI> (for example <UI>This month</UI> or <UI>This year</UI>), or set your own <UI>Start date</UI> and <UI>End date</UI>.</li>
+          <li>Under <UI>Course</UI>, tick one or more courses. Leave it empty for all courses.</li>
+          <li>Choose <UI>Group by</UI>: <UI>Course</UI>, <UI>Day</UI> or <UI>Month</UI>.</li>
+          <li>Click <UI>Run report</UI>.</li>
+          <li>The table shows the number of sales, total sales, Stripe/PayPal fees and net for each row. Click a number of sales to see those sales.</li>
+          <li><UI>Export summary (CSV)</UI> downloads the table as a spreadsheet.</li>
+        </Steps>
+        <H>Picking courses</H>
+        <Shot src="sales-reports-courses" alt="Course list with a search box and tick boxes (figures blurred)" />
+        <Bullets>
+          <li>The list holds every course. Type in <UI>Search courses</UI> to find one quickly.</li>
+          <li>Picked courses show as tags in the box. Click <UI>×</UI> on a tag to remove it, or <UI>All courses</UI> to clear them all.</li>
+          <li>Payment orders without a course (for example a resit fee) are under <UI>Payment orders (no course)</UI>.</li>
+        </Bullets>
+        <H>Seeing the sales behind a number</H>
+        <Shot src="sales-reports-detail" alt="The sales for one month, with Show all sales and Export sales (figures blurred)" />
+        <Bullets>
+          <li>After you click a number, the list below shows only those sales, for example the 2 sales on 24 Dec 2026.</li>
+          <li><UI>Show all sales</UI> goes back to every sale in the report.</li>
+          <li><UI>Export sales (CSV)</UI> downloads the sales in the list, with date, customer, course, amount paid, fee and net.</li>
+          <li>You can still assign a tutor or refund a sale from this list.</li>
+        </Bullets>
+        <Note>Totals are in US dollars. Refunded sales are not counted. Days follow UK time. The email, course, country or session box narrows the report further.</Note>
       </>
     ),
   },
