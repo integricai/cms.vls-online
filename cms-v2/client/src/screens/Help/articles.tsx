@@ -485,7 +485,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     summary: 'Revenue dashboard, every transaction, and downloadable reports.',
     path: '/sales',
     access: 'admin',
-    keywords: 'sales revenue gross net refunds orders dashboard transactions reports export csv stripe paypal fees group by course day month revenue report',
+    keywords: 'sales revenue gross net refunds orders dashboard transactions reports export csv stripe paypal fees group by course day month revenue report session sitting duration subscription length',
     body: () => (
       <>
         <H>Dashboard</H>
@@ -500,6 +500,17 @@ export const HELP_ARTICLES: HelpArticle[] = [
         <H>Transactions</H>
         <Shot src="sales-transactions" alt="Transactions list with filters (figures blurred)" />
         <P>Every order, with filters for period, category, status and payment provider. Search by name, email, course or payment id.</P>
+        <H id="session-column">The Session column</H>
+        <P>
+          The <UI>Session</UI> column in Reports and its CSV download, the <UI>Session</UI> line when you open an order in Transactions,
+          and the text after the course in the dashboard’s recent orders all show what the student bought:
+        </P>
+        <Bullets>
+          <li><strong>Session courses</strong> show the exam sitting, for example <UI>March 27</UI>, <UI>June 27</UI> or <UI>December 26</UI>.</li>
+          <li><strong>Subscription courses</strong> show how long access lasts, for example <UI>4 months</UI>, <UI>6 months</UI> or <UI>1 year</UI>.</li>
+          <li><strong>Payment orders</strong> without a course show their reason, for example a resit fee.</li>
+          <li>A dash (—) means the sale has no sitting or length saved, which is common for older sales.</li>
+        </Bullets>
         <H id="reports">Reports</H>
         <P>Revenue for any period, for all courses or only the ones you pick, totalled by course, by day or by month.</P>
         <Shot src="sales-reports" alt="Reports with range, course, group by and the revenue table (figures blurred)" />
