@@ -1,6 +1,6 @@
 /** London calendar helpers and sale labels shared by the API and the vault. */
 
-import { normalizeExamSession, sessionSaleLabel } from './sessionAccess';
+import { normalizeExamSession } from './sessionAccess';
 
 const LONDON = 'Europe/London';
 
@@ -189,27 +189,51 @@ export function saleListSessionLabel(
 ): string {
   const reason = paymentReason?.trim();
   if (reason) return reason;
+  const session = normalizeExamSession(sessionMonth, sessionYear);
+  if (session) return salesSittingLabel(session.month, session.year);
   if (durationDays == null || !Number.isFinite(Number(durationDays))) return '—';
   return saleSessionLabel(durationDays, expiry, sessionMonth, sessionYear);
 }
 
-/** Sitting name for an exam session, otherwise the access length and valid-to date. */
+const SITTING_MONTHS = [
+  '', 'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+] as const;
+
+/** Exam sitting for the sales screens: month name and two-digit year, e.g. "March 27". */
+export function salesSittingLabel(month: number, year: number): string {
+  const name = SITTING_MONTHS[month];
+  if (!name || !Number.isInteger(year)) return '';
+  return `${name} ${String(year % 100).padStart(2, '0')}`;
+}
+
+/** Access length of a subscription plan: "4 months", "1 year", "5 years". */
+export function accessLengthLabel(durationDays: number): string {
+  const days = Number(durationDays);
+  if (days >= 365 && days % 365 === 0) {
+    const years = days / 365;
+    return years === 1 ? '1 year' : `${years} years`;
+  }
+  const months = Math.max(1, Math.round(days / 30));
+  return months === 1 ? '1 month' : `${months} months`;
+}
+
+/**
+ * Session cell for the sales screens: the exam sitting for a session course ("March 27"),
+ * otherwise the subscription's access length ("6 months").
+ */
 export function saleSessionLabel(
   durationDays: number,
-  expiry: Date | string | null | undefined,
+  _expiry?: Date | string | null,
   sessionMonth?: number | null,
   sessionYear?: number | null,
 ): string {
   const session = normalizeExamSession(sessionMonth, sessionYear);
   if (session) {
-    const label = sessionSaleLabel(session.month, session.year);
+    const label = salesSittingLabel(session.month, session.year);
     if (label) return label;
   }
-  const months = Math.max(1, Math.round(Number(durationDays) / 30));
-  const length = months === 1 ? '1 month' : `${months} months`;
-  const valid = formatDisplayDate(expiry);
-  if (valid === '—') return length;
-  return `${length} · valid to ${valid}`;
+  return accessLengthLabel(durationDays);
 }
 
 export interface DayMoneyRow {
