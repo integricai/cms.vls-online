@@ -267,19 +267,19 @@ run('a payment order session is the reason the form was created', () => {
   assert.strictEqual(saleListSessionLabel(null, null, '  '), '—');
   assert.strictEqual(
     saleListSessionLabel(180, '2027-04-25T12:00:00.000Z', null),
-    '6 months · valid to 25 Apr 2027',
+    '6 months',
   );
+  assert.strictEqual(saleListSessionLabel(null, null, null, 6, 2027), 'June 27');
 });
 
-run('session label keeps the month length and the valid-to date', () => {
-  assert.strictEqual(
-    saleSessionLabel(180, '2027-04-25T12:00:00.000Z'),
-    '6 months · valid to 25 Apr 2027',
-  );
-  assert.strictEqual(
-    saleSessionLabel(120, '2027-02-25T12:00:00.000Z'),
-    '4 months · valid to 25 Feb 2027',
-  );
+run('a subscription sale shows only its access length', () => {
+  assert.strictEqual(saleSessionLabel(180, '2027-04-25T12:00:00.000Z'), '6 months');
+  assert.strictEqual(saleSessionLabel(120, '2027-02-25T12:00:00.000Z'), '4 months');
+  assert.strictEqual(saleSessionLabel(30, null), '1 month');
+  assert.strictEqual(saleSessionLabel(220, null), '7 months');
+  assert.strictEqual(saleSessionLabel(365, null), '1 year');
+  assert.strictEqual(saleSessionLabel(730, null), '2 years');
+  assert.strictEqual(saleSessionLabel(1825, null), '5 years');
 });
 
 run('a course sale names a book and the upsell course by name', () => {
@@ -344,8 +344,10 @@ run('exam sitting label is the month and year', () => {
   assert.strictEqual(sessionSaleLabel(3, 2027), 'March 2027');
   assert.strictEqual(
     saleSessionLabel(90, '2026-12-15T23:59:59.999Z', 12, 2026),
-    'Dec 2026',
+    'December 26',
   );
+  assert.strictEqual(saleSessionLabel(120, null, 3, 2027), 'March 27');
+  assert.strictEqual(saleSessionLabel(120, null, 6, 2027), 'June 27');
 });
 
 run('a stored plan name can name the sitting', () => {

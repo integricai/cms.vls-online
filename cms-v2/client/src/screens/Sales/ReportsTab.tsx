@@ -126,7 +126,7 @@ function reportFields(sale: SaleListItem): string[] {
     sale.courseName || `Course #${sale.courseId}`,
     countryLabel(sale.countryCode),
     sale.countryCode ?? '',
-    saleListSessionLabel(sale.durationDays, sale.expiryDate, sale.paymentReason),
+    saleListSessionLabel(sale.durationDays, sale.expiryDate, sale.paymentReason, sale.sessionMonth, sale.sessionYear),
   ];
 }
 
@@ -191,7 +191,7 @@ function downloadReport(rows: SaleListItem[], from: string, to: string, suffix =
     customerName(sale),
     sale.customerEmail ?? '',
     sale.courseName || `Course #${sale.courseId}`,
-    saleListSessionLabel(sale.durationDays, sale.expiryDate, sale.paymentReason),
+    saleListSessionLabel(sale.durationDays, sale.expiryDate, sale.paymentReason, sale.sessionMonth, sale.sessionYear),
     countryLabel(sale.countryCode),
     sale.paymentMethod ?? '',
     processorLabel(sale),
@@ -652,7 +652,7 @@ export default function ReportsTab() {
                   <td className="px-3 py-2">{sale.customerEmail || '—'}</td>
                   <td className="px-3 py-2">{sale.courseName || `Course #${sale.courseId}`}</td>
                   <td className="px-3 py-2 whitespace-nowrap">
-                    {saleListSessionLabel(sale.durationDays, sale.expiryDate, sale.paymentReason)}
+                    {saleListSessionLabel(sale.durationDays, sale.expiryDate, sale.paymentReason, sale.sessionMonth, sale.sessionYear)}
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap" title={sale.countryCode ?? undefined}>
                     {countryLabel(sale.countryCode)}
