@@ -154,17 +154,24 @@ function groupTotals(groups: Array<ReportGroup<SaleListItem>>) {
 }
 
 /** The grouped summary as a spreadsheet. Days are YYYY-MM-DD and months YYYY-MM, so Excel sorts them. */
-function downloadSummary(groups: Array<ReportGroup<SaleListItem>>, groupBy: ReportGroupBy, from: string, to: string) {
-  const header = [GROUP_HEADINGS[groupBy], 'No of sales', 'Total sales $', 'Stripe/PayPal fees $', 'Net $'];
+function downloadSummary(
+  groups: Array<ReportGroup<SaleListItem>>,
+  groupBy: ReportGroupBy,
+  splitByCourse: boolean,
+  from: string,
+  to: string,
+) {
+  const header = [GROUP_HEADINGS[groupBy], ...(splitByCourse ? ['Course'] : []), 'No of sales', 'Total sales $', 'Stripe/PayPal fees $', 'Net $'];
   const lines = groups.map(group => [
-    groupBy === 'course' ? group.label : group.key,
+    groupBy === 'course' ? group.label : group.key.split('|')[0],
+    ...(splitByCourse ? [group.courseLabel ?? ''] : []),
     String(group.count),
     group.grossUsd.toFixed(2),
     group.feeUsd.toFixed(2),
     group.netUsd.toFixed(2),
   ].map(csvCell).join(','));
   const total = groupTotals(groups);
-  lines.push(['Total', String(total.count), total.gross.toFixed(2), total.fee.toFixed(2), total.net.toFixed(2)].map(csvCell).join(','));
+  lines.push(['Total', ...(splitByCourse ? [''] : []), String(total.count), total.gross.toFixed(2), total.fee.toFixed(2), total.net.toFixed(2)].map(csvCell).join(','));
   saveCsv(`${header.join(',')}\n${lines.join('\n')}`, `revenue-by-${groupBy}-${reportFileStem(from, to)}.csv`);
 }
 
@@ -360,7 +367,11 @@ export default function ReportsTab() {
     (courseFilter.size === 0 || courseFilter.has(saleCourseKey(sale)))
     && matchesSaleReportQuery(appliedQuery, reportFields(sale)));
   const totals = dollarTotals(visibleSales, usdRates);
-  const groups = groupSalesForReport(visibleSales, appliedGroupBy, usdRates);
+  // Two or more courses picked: each day or month gets one row per course, and every picked course shows.
+  const splitByCourse = appliedCourses.length >= 2 && appliedGroupBy !== 'course';
+  const courseLabels = new Map(courseOptions.map(option => [option.key, option.label]));
+  const includeCourses = appliedCourses.map(key => ({ key, label: courseLabels.get(key) ?? `Course #${key}` }));
+  const groups = groupSalesForReport(visibleSales, appliedGroupBy, usdRates, { splitByCourse, includeCourses });
   const drillGroup = drillKey == null ? null : groups.find(group => group.key === drillKey) ?? null;
   const detailSales = drillGroup ? drillGroup.sales : visibleSales;
   const groupMissing = [...new Set(groups.flatMap(group => group.missingCurrencies))].sort();
@@ -524,13 +535,13 @@ export default function ReportsTab() {
     return (
       <div>
         <div className="mb-2 flex flex-wrap items-center gap-3">
-          <h2 className="text-sm font-semibold text-slate-800">Revenue by {GROUP_HEADINGS[appliedGroupBy].toLowerCase()}</h2>
+          <h2 className="text-sm font-semibold text-slate-800">Revenue by {GROUP_HEADINGS[appliedGroupBy].toLowerCase()}{splitByCourse ? ' and course' : ''}</h2>
           <span className="text-[11px] text-slate-500">Click a number of sales to see those sales. Refunds are not counted.</span>
           <button
             type="button"
             className="btn-primary ml-auto text-xs"
             disabled={loading || groups.length === 0}
-            onClick={() => downloadSummary(groups, appliedGroupBy, appliedFrom, appliedTo)}
+            onClick={() => downloadSummary(groups, appliedGroupBy, splitByCourse, appliedFrom, appliedTo)}
           >
             Export summary (CSV)
           </button>
@@ -540,6 +551,7 @@ export default function ReportsTab() {
             <thead className="bg-slate-50 text-slate-500">
               <tr>
                 <th className="px-3 py-2">{GROUP_HEADINGS[appliedGroupBy]}</th>
+                {splitByCourse ? <th className="px-3 py-2">Course</th> : null}
                 <th className="px-3 py-2 text-right">No of sales</th>
                 <th className="px-3 py-2 text-right">Total sales $</th>
                 <th className="px-3 py-2 text-right">Stripe/PayPal fees $</th>
@@ -548,23 +560,30 @@ export default function ReportsTab() {
             </thead>
             <tbody>
               {loading && (
-                <tr><td colSpan={5} className="px-3 py-6 text-center text-slate-500">Loading…</td></tr>
+                <tr><td colSpan={splitByCourse ? 6 : 5} className="px-3 py-6 text-center text-slate-500">Loading…</td></tr>
               )}
               {!loading && groups.length === 0 && (
-                <tr><td colSpan={5} className="px-3 py-6 text-center text-slate-500">No paid sales match this report.</td></tr>
+                <tr><td colSpan={splitByCourse ? 6 : 5} className="px-3 py-6 text-center text-slate-500">No paid sales match this report.</td></tr>
               )}
               {!loading && groups.map(group => (
                 <tr key={group.key} className={`border-t border-slate-100 ${drillKey === group.key ? 'bg-blue-50' : ''}`}>
-                  <td className="px-3 py-2 text-slate-800">{group.label}</td>
+                  {splitByCourse ? (
+                    <>
+                      <td className="px-3 py-2 whitespace-nowrap text-slate-800">{group.periodLabel}</td>
+                      <td className="px-3 py-2 text-slate-800">{group.courseLabel}</td>
+                    </>
+                  ) : (
+                    <td className="px-3 py-2 text-slate-800">{group.label}</td>
+                  )}
                   <td className="px-3 py-2 text-right">
-                    <button
+                    {group.count === 0 ? <span className="text-slate-400">0</span> : <button
                       type="button"
                       className="font-semibold text-blue-600 hover:underline"
                       title={`See the ${group.count} sale${group.count === 1 ? '' : 's'} for ${group.label}`}
                       onClick={() => openGroup(group.key)}
                     >
                       {group.count}
-                    </button>
+                    </button>}
                   </td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">{formatMoney(group.grossUsd, 'USD')}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">{formatMoney(group.feeUsd, 'USD')}</td>
@@ -575,7 +594,7 @@ export default function ReportsTab() {
             {!loading && groups.length > 1 ? (
               <tfoot className="border-t border-slate-200 bg-slate-50 font-semibold text-slate-800">
                 <tr>
-                  <td className="px-3 py-2">Total</td>
+                  <td className="px-3 py-2" colSpan={splitByCourse ? 2 : 1}>Total</td>
                   <td className="px-3 py-2 text-right">{total.count}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">{formatMoney(total.gross, 'USD')}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">{formatMoney(total.fee, 'USD')}</td>

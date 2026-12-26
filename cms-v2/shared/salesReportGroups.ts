@@ -32,6 +32,10 @@ export type ReportGroup<T extends GroupableSale> = {
   feeUsd: number;
   netUsd: number;
   missingCurrencies: string[];
+  /** Set when a day or month is split by course: the day or month on its own. */
+  periodLabel?: string;
+  /** Set when a day or month is split by course: the course on its own. */
+  courseLabel?: string;
 };
 
 /** Course filter value for sales with no course, such as payment orders. */
@@ -72,31 +76,64 @@ export function monthLabel(isoMonth: string): string {
   return `${MONTHS[m - 1]} ${y}`;
 }
 
-function groupKey(sale: GroupableSale, groupBy: ReportGroupBy): { key: string; label: string } {
+type BucketKey = { key: string; label: string; period?: string; periodLabel?: string; courseLabel?: string };
+
+function groupKey(sale: GroupableSale, groupBy: ReportGroupBy, splitByCourse: boolean): BucketKey {
   if (groupBy === 'course') return { key: saleCourseKey(sale), label: saleCourseLabel(sale) };
   const day = saleLondonDay(sale);
-  if (groupBy === 'day') return { key: day, label: dayLabel(day) };
-  const month = day.slice(0, 7);
-  return { key: month, label: monthLabel(month) };
+  const period = groupBy === 'day' ? day : day.slice(0, 7);
+  const periodLabel = groupBy === 'day' ? dayLabel(day) : monthLabel(period);
+  if (!splitByCourse) return { key: period, label: periodLabel };
+  const courseLabel = saleCourseLabel(sale);
+  return {
+    key: `${period}|${saleCourseKey(sale)}`,
+    label: `${periodLabel} · ${courseLabel}`,
+    period,
+    periodLabel,
+    courseLabel,
+  };
 }
 
 /**
  * Groups paid sales by course, London day or month, with dollar totals.
  * Refunded sales are left out, as in the report totals.
  * Days and months run newest first; courses run by gross sales, highest first.
+ * With splitByCourse, each day or month gets one row per course (highest gross first within the period).
+ * includeCourses adds a zero row for each of those courses that sold nothing (per day or month when split),
+ * so every course the user picked shows up.
  */
 export function groupSalesForReport<T extends GroupableSale>(
   rows: T[],
   groupBy: ReportGroupBy,
   localPerUsd: Record<string, number> | null | undefined,
+  options: { splitByCourse?: boolean; includeCourses?: Array<{ key: string; label: string }> } = {},
 ): ReportGroup<T>[] {
-  const buckets = new Map<string, { label: string; sales: T[] }>();
+  const splitByCourse = Boolean(options.splitByCourse) && groupBy !== 'course';
+  const buckets = new Map<string, BucketKey & { sales: T[] }>();
   for (const sale of rows) {
     if (sale.paymentStatus === 'Refunded') continue;
-    const { key, label } = groupKey(sale, groupBy);
-    const bucket = buckets.get(key);
+    const bucketKey = groupKey(sale, groupBy, splitByCourse);
+    const bucket = buckets.get(bucketKey.key);
     if (bucket) bucket.sales.push(sale);
-    else buckets.set(key, { label, sales: [sale] });
+    else buckets.set(bucketKey.key, { ...bucketKey, sales: [sale] });
+  }
+
+  const includeCourses = options.includeCourses ?? [];
+  if (groupBy === 'course') {
+    for (const course of includeCourses) {
+      if (!buckets.has(course.key)) buckets.set(course.key, { key: course.key, label: course.label, sales: [] });
+    }
+  } else if (splitByCourse && includeCourses.length > 0) {
+    const periods = new Map<string, string>();
+    for (const bucket of buckets.values()) if (bucket.period != null) periods.set(bucket.period, bucket.periodLabel ?? bucket.period);
+    for (const [period, periodLabel] of periods) {
+      for (const course of includeCourses) {
+        const key = `${period}|${course.key}`;
+        if (!buckets.has(key)) {
+          buckets.set(key, { key, label: `${periodLabel} · ${course.label}`, period, periodLabel, courseLabel: course.label, sales: [] });
+        }
+      }
+    }
   }
 
   const groups: ReportGroup<T>[] = [...buckets.entries()].map(([key, bucket]) => {
@@ -113,11 +150,15 @@ export function groupSalesForReport<T extends GroupableSale>(
       feeUsd: fee.usd,
       netUsd: net.usd,
       missingCurrencies: [...new Set([...gross.missingCurrencies, ...fee.missingCurrencies, ...net.missingCurrencies])].sort(),
+      ...(splitByCourse ? { periodLabel: bucket.periodLabel, courseLabel: bucket.courseLabel } : {}),
     };
   });
 
   if (groupBy === 'course') {
     groups.sort((a, b) => b.grossUsd - a.grossUsd || a.label.localeCompare(b.label));
+  } else if (splitByCourse) {
+    const periodOf = (group: ReportGroup<T>) => buckets.get(group.key)?.period ?? group.key;
+    groups.sort((a, b) => periodOf(b).localeCompare(periodOf(a)) || b.grossUsd - a.grossUsd || a.label.localeCompare(b.label));
   } else {
     groups.sort((a, b) => b.key.localeCompare(a.key));
   }
