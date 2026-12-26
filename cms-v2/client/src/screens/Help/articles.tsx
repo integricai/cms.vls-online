@@ -531,10 +531,18 @@ export const HELP_ARTICLES: HelpArticle[] = [
         </Bullets>
         <H>Comparing several courses</H>
         <P>When you pick two or more courses and group by <UI>Day</UI> or <UI>Month</UI>, each day or month gets one row per course, with a <UI>Course</UI> column.</P>
-        <Bullets>
-          <li>For example, ACCA AFM, ACCA SBR and ACCA FM (F9) for December give three rows for December 2026, each with its own number of sales, total, fees and net. The <UI>Total</UI> row adds them up.</li>
-          <li>Click a course’s number of sales to see only the students who bought that course in that day or month.</li>
+        <Shot src="sales-reports-by-course" alt="Three courses picked, grouped by month: one row per course in each month (figures blurred)" />
+        <Steps>
+          <li>Tick two or more courses, for example ACCA AFM, ACCA SBR and ACCA FM (F9).</li>
+          <li>Set <UI>Group by</UI> to <UI>Month</UI> (or <UI>Day</UI>) and click <UI>Run report</UI>.</li>
+          <li>A <UI>Course</UI> column appears, and each month has one row per course with its own number of sales, total, fees and net. The <UI>Total</UI> row adds them all up.</li>
+          <li>Click a course’s number of sales to see only the students who bought that course in that month.</li>
           <li>Every course you picked gets a row, even with no sales, so you see <UI>0</UI> instead of a missing row. <UI>Group by Course</UI> works the same way.</li>
+        </Steps>
+        <Shot src="sales-reports-by-course-detail" alt="The sales for ACCA SBR in December 2026 after clicking its number (names and figures blurred)" />
+        <Bullets>
+          <li>The row you clicked is highlighted, and the list below is headed with the month and course, for example <UI>Sales: December 2026 · ACCA SBR - Strategic Business Reporting (7)</UI>.</li>
+          <li><UI>Export sales (CSV)</UI> then downloads just those students. <UI>Show all sales</UI> goes back to the whole report.</li>
           <li><UI>Export summary (CSV)</UI> includes the <UI>Course</UI> column.</li>
         </Bullets>
         <H>Seeing the sales behind a number</H>
