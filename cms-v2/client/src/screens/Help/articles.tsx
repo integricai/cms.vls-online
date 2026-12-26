@@ -529,6 +529,14 @@ export const HELP_ARTICLES: HelpArticle[] = [
           <li>Picked courses show as tags in the box. Click <UI>×</UI> on a tag to remove it, or <UI>All courses</UI> to clear them all.</li>
           <li>Payment orders without a course (for example a resit fee) are under <UI>Payment orders (no course)</UI>.</li>
         </Bullets>
+        <H>Comparing several courses</H>
+        <P>When you pick two or more courses and group by <UI>Day</UI> or <UI>Month</UI>, each day or month gets one row per course, with a <UI>Course</UI> column.</P>
+        <Bullets>
+          <li>For example, ACCA AFM, ACCA SBR and ACCA FM (F9) for December give three rows for December 2026, each with its own number of sales, total, fees and net. The <UI>Total</UI> row adds them up.</li>
+          <li>Click a course’s number of sales to see only the students who bought that course in that day or month.</li>
+          <li>Every course you picked gets a row, even with no sales, so you see <UI>0</UI> instead of a missing row. <UI>Group by Course</UI> works the same way.</li>
+          <li><UI>Export summary (CSV)</UI> includes the <UI>Course</UI> column.</li>
+        </Bullets>
         <H>Seeing the sales behind a number</H>
         <Shot src="sales-reports-detail" alt="The sales for one month, with Show all sales and Export sales (figures blurred)" />
         <Bullets>

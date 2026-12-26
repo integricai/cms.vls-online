@@ -63,3 +63,28 @@ assert.strictEqual(dayLabel('2026-01-05'), '5 Jan 2026');
 assert.strictEqual(monthLabel('2026-09'), 'September 2026');
 
 console.log('salesReportGroups tests passed');
+
+// Month split by course: one row per course in each month, picked courses with no sales show as 0
+const split = groupSalesForReport(rows, 'month', rates, {
+  splitByCourse: true,
+  includeCourses: [{ key: '10', label: 'ACCA FM' }, { key: '20', label: 'CIMA E1' }, { key: '30', label: 'ACCA SBR' }],
+});
+assert.deepStrictEqual(split.map(g => [g.periodLabel, g.courseLabel, g.count]), [
+  ['December 2026', 'Payment orders (no course)', 1],
+  ['December 2026', 'ACCA FM', 2],
+  ['December 2026', 'ACCA SBR', 0],
+  ['December 2026', 'CIMA E1', 0],
+  ['November 2026', 'CIMA E1', 1],
+  ['November 2026', 'ACCA FM', 0],
+  ['November 2026', 'ACCA SBR', 0],
+]);
+assert.strictEqual(split[1].key, '2026-12|10');
+assert.strictEqual(split[1].label, 'December 2026 · ACCA FM');
+assert.deepStrictEqual(split[1].sales.map(s => s.id), [1, 2]);
+
+// Course grouping lists every picked course, even with no sales
+const picked = groupSalesForReport(rows, 'course', rates, { includeCourses: [{ key: '30', label: 'ACCA SBR' }] });
+assert.deepStrictEqual(picked.map(g => [g.label, g.count])[picked.length - 1], ['ACCA SBR', 0]);
+
+// Without splitByCourse, months stay one row each
+assert.strictEqual(groupSalesForReport(rows, 'month', rates).length, 2);
