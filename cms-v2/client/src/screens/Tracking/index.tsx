@@ -229,9 +229,13 @@ function formatAxis(value: number): string {
     : value.toLocaleString('en-GB', { maximumFractionDigits: 1 });
 }
 
-function VisitorsChart({ days, series }: { days: TrackingReport['days']; series: ChartSeries[] }) {
+function VisitorsChart({ days, series, hidden, onToggle }: {
+  days: TrackingReport['days'];
+  series: ChartSeries[];
+  hidden: ReadonlySet<string>;
+  onToggle: (id: string) => void;
+}) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => setActiveIndex(null), [days]);
   const visible = series.filter(item => !hidden.has(item.id));
   const peak = visible.length === 0 ? 0 : Math.max(0, ...visible.flatMap(item => item.values));
@@ -269,12 +273,7 @@ function VisitorsChart({ days, series }: { days: TrackingReport['days']; series:
   }
 
   function toggle(id: string) {
-    setHidden(current => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+    onToggle(id);
     setActiveIndex(null);
   }
 
@@ -604,9 +603,62 @@ function ChannelGroup({ label, help, totals, campaigns }: {
   );
 }
 
+type TrackingBreakdown = Pick<
+  TrackingReport,
+  'channels' | 'campaigns' | 'landingPages' | 'countries' | 'devices' | 'locales' | 'sources'
+>;
+
+const EMPTY_BREAKDOWN: TrackingBreakdown = {
+  channels: [],
+  campaigns: [],
+  landingPages: [],
+  countries: [],
+  devices: [],
+  locales: [],
+  sources: [],
+};
+
 function VisitsTab({ query, showSales }: { query: string | null; showSales: boolean }) {
   const [report, setReport] = useState<TrackingReport | null>(null);
   const [error, setError] = useState('');
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const [breakdown, setBreakdown] = useState<{ key: string; data: TrackingBreakdown } | null>(null);
+  const [breakdownError, setBreakdownError] = useState('');
+
+  const allChannels = report?.channels.map(row => row.label) ?? [];
+  const tickedChannels = allChannels.filter(name => !hidden.has(name));
+  const filtering = tickedChannels.length < allChannels.length;
+  const breakdownQuery = query && filtering && tickedChannels.length > 0
+    ? `${query.replace('/analytics/tracking?', '/analytics/tracking/breakdown?')}&channels=${encodeURIComponent(tickedChannels.join(','))}`
+    : null;
+
+  useEffect(() => {
+    if (!breakdownQuery) {
+      setBreakdownError('');
+      return undefined;
+    }
+    let cancelled = false;
+    setBreakdownError('');
+    api.get<TrackingBreakdown>(breakdownQuery)
+      .then(data => {
+        if (!cancelled) setBreakdown({ key: breakdownQuery, data });
+      })
+      .catch(err => {
+        if (!cancelled) setBreakdownError(err instanceof Error ? err.message : 'Could not filter the tables');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [breakdownQuery]);
+
+  function toggleSeries(id: string) {
+    setHidden(current => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   useEffect(() => {
     if (!query) {
@@ -629,6 +681,13 @@ function VisitsTab({ query, showSales }: { query: string | null; showSales: bool
   }, [query]);
 
   if (!query) return null;
+
+  // The tables follow the channel ticks; "Total visits" only toggles its own line.
+  const tables: TrackingBreakdown | null = !report ? null
+    : !filtering ? report
+    : tickedChannels.length === 0 ? EMPTY_BREAKDOWN
+    : breakdown?.data ?? null;
+  const tablesStale = filtering && tickedChannels.length > 0 && breakdown?.key !== breakdownQuery;
 
   return (
     <>
@@ -660,6 +719,8 @@ function VisitsTab({ query, showSales }: { query: string | null; showSales: bool
               </div>
               <div className="mt-4">
                 <VisitorsChart
+                  hidden={hidden}
+                  onToggle={toggleSeries}
                   days={report.days}
                   series={[
                     {
@@ -678,19 +739,31 @@ function VisitsTab({ query, showSales }: { query: string | null; showSales: bool
                 />
               </div>
             </section>
-            <div className="grid gap-3 lg:grid-cols-2">
-              <CountTable title="Channel" rows={report.channels} label={value => <ChannelLabel name={value} />} />
-              <CountTable
-                title="Campaign"
-                rows={report.campaigns}
-                label={(value, row) => campaignLabel(value, { meta: row.meta, google: row.google })}
-              />
-              <CountTable title="Landing page" rows={report.landingPages} label={value => value} />
-              <CountTable title="Country" rows={report.countries} label={code => <CountryName code={code} />} />
-              <CountTable title="Device" rows={report.devices} label={value => value} />
-              <CountTable title="Language" rows={report.locales} label={value => value === 'ar' ? 'Arabic' : 'English'} />
-            </div>
-            <SourceTable rows={report.sources} />
+            {filtering ? (
+              <p className="text-xs text-slate-500">
+                The tables below count only visits from: {tickedChannels.length === 0 ? 'no channel ticked' : tickedChannels.join(', ')}.
+                {tablesStale && !breakdownError ? ' Updating…' : ''}
+                {showSales ? ' Paid enrolments are not filtered.' : ''}
+              </p>
+            ) : null}
+            {breakdownError ? <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{breakdownError}</div> : null}
+            {tables ? (
+              <div className={`space-y-3 transition-opacity ${tablesStale ? 'opacity-50' : ''}`}>
+                <div className="grid gap-3 lg:grid-cols-2">
+                  <CountTable title="Channel" rows={tables.channels} label={value => <ChannelLabel name={value} />} />
+                  <CountTable
+                    title="Campaign"
+                    rows={tables.campaigns}
+                    label={(value, row) => campaignLabel(value, { meta: row.meta, google: row.google })}
+                  />
+                  <CountTable title="Landing page" rows={tables.landingPages} label={value => value} />
+                  <CountTable title="Country" rows={tables.countries} label={code => <CountryName code={code} />} />
+                  <CountTable title="Device" rows={tables.devices} label={value => value} />
+                  <CountTable title="Language" rows={tables.locales} label={value => value === 'ar' ? 'Arabic' : 'English'} />
+                </div>
+                <SourceTable rows={tables.sources} />
+              </div>
+            ) : <p className="text-sm text-slate-500">Filtering tables…</p>}
             {showSales ? <PaidEnrolments channels={report.enrolmentChannels ?? []} rows={report.enrolments} /> : null}
           </>
         ) : null}

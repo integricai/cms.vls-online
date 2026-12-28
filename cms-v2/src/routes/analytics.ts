@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { authGuard, requireRole } from '../middleware/authGuard';
 import { trackPageRateLimit, visitIpRateLimit } from '../middleware/rateLimit';
 import { isTrackingPreset, trackingCustomBounds, trackingPresetBounds } from '../../shared/siteTracking';
-import { buildTrackingReport, recordTrackingVisit } from '../models/siteTracking';
+import { buildTrackingBreakdown, buildTrackingReport, recordTrackingVisit } from '../models/siteTracking';
 import { buildPathReport, recordSessionPage } from '../models/sitePath';
 import { listTrackingNames } from '../models/siteUrl';
 import { applyPageTrackingNames, trackingLookupPath } from '../../shared/pageTracking';
@@ -15,6 +15,7 @@ import { recordSiteVisitor } from '../models/siteAnalytics';
 import { detectClientIpFromRequest, detectCountryFromRequest } from '../services/geoDetection';
 import { proxySecretMatches } from '../services/proxySecret';
 import {
+  TRACKING_CHANNELS,
   TRACKING_CONSENT_REGIONS,
   classifyTrackingVisit,
   parseTrackingVisit,
@@ -206,6 +207,26 @@ router.get('/tracking', authGuard, requireRole('admin', 'analyst'), async (req, 
     const range = isTrackingPreset(requested) ? requested : 'this_month';
     const report = await namedLandingPages(await buildTrackingReport(range, trackingPresetBounds(range)));
     res.json({ ok: true, data: withoutSalesFigures(req.user?.role, report) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// The tables under the Visits chart, counted only for the channels ticked above it.
+router.get('/tracking/breakdown', authGuard, requireRole('admin', 'analyst'), async (req, res, next) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    const bounds = failedPaymentBounds(req.query);
+    if (!bounds) {
+      res.status(400).json({ ok: false, error: 'Choose a start date and an end date within one year.' });
+      return;
+    }
+    const known = new Set<string>(TRACKING_CHANNELS);
+    const channels = String(req.query.channels ?? '')
+      .split(',')
+      .map(name => name.trim())
+      .filter(name => known.has(name));
+    res.json({ ok: true, data: await namedLandingPages(await buildTrackingBreakdown(bounds, channels)) });
   } catch (err) {
     next(err);
   }
