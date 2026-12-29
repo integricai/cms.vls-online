@@ -195,21 +195,9 @@ export async function buildTrackingBreakdown(
   };
 }
 
-export async function buildTrackingReport(
-  range: TrackingRange,
-  bounds: { start: string; end: string },
-): Promise<TrackingReport> {
-  const [channelDayRows, breakdown, enrolmentRows] = await Promise.all([
-    sql`
-      SELECT visited_on::text AS date, channel AS label, COUNT(*)::int AS visitors
-      FROM site_tracking_visits
-      WHERE visited_on >= CAST(${bounds.start} AS date)
-        AND visited_on <= CAST(${bounds.end} AS date)
-      GROUP BY visited_on, channel
-      ORDER BY visited_on
-    `,
-    buildTrackingBreakdown(bounds, null),
-    sql`
+/** Paid production orders in the period, grouped by where the buyer came from. */
+export async function loadEnrolmentSummary(bounds: { start: string; end: string }): Promise<ReturnType<typeof summarizeEnrolments>> {
+  const enrolmentRows = await sql`
       SELECT
         COALESCE(NULLIF(BTRIM(utm_campaign), ''), NULLIF(BTRIM(gad_campaign_id), '')) AS campaign,
         NULLIF(BTRIM(utm_source), '') AS source,
@@ -239,10 +227,9 @@ export async function buildTrackingReport(
         AND COALESCE(status, 'Paid') <> 'Refunded'
         AND (paid_at AT TIME ZONE 'Europe/London')::date >= CAST(${bounds.start} AS date)
         AND (paid_at AT TIME ZONE 'Europe/London')::date <= CAST(${bounds.end} AS date)
-    `,
-  ]);
+  `;
 
-  const enrolmentSummary = summarizeEnrolments((enrolmentRows as EnrolmentRow[]).map(row => ({
+  return summarizeEnrolments((enrolmentRows as EnrolmentRow[]).map(row => ({
     campaign: row.campaign,
     source: row.source,
     medium: row.medium,
@@ -252,6 +239,28 @@ export async function buildTrackingReport(
     googleClick: row.google_click === true,
     fromGoogleId: row.from_gad === true,
   })));
+}
+
+/** previousBounds: also count paid enrolments in the comparison period. */
+export async function buildTrackingReport(
+  range: TrackingRange,
+  bounds: { start: string; end: string },
+  previousBounds?: { start: string; end: string },
+): Promise<TrackingReport> {
+  const [channelDayRows, breakdown, enrolmentSummary, previousEnrolments] = await Promise.all([
+    sql`
+      SELECT visited_on::text AS date, channel AS label, COUNT(*)::int AS visitors
+      FROM site_tracking_visits
+      WHERE visited_on >= CAST(${bounds.start} AS date)
+        AND visited_on <= CAST(${bounds.end} AS date)
+      GROUP BY visited_on, channel
+      ORDER BY visited_on
+    `,
+    buildTrackingBreakdown(bounds, null),
+    loadEnrolmentSummary(bounds),
+    previousBounds ? loadEnrolmentSummary(previousBounds) : Promise.resolve(null),
+  ]);
+
   const channelList = breakdown.channels;
   const days = assembleTrackingDays(
     bounds.start,
@@ -272,5 +281,9 @@ export async function buildTrackingReport(
     ...breakdown,
     enrolments: enrolmentSummary.enrolments,
     enrolmentChannels: enrolmentSummary.channels,
+    ...(previousEnrolments ? {
+      previousEnrolments: previousEnrolments.enrolments,
+      previousEnrolmentChannels: previousEnrolments.channels,
+    } : {}),
   };
 }

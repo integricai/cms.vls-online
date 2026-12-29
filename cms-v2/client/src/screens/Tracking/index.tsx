@@ -574,10 +574,32 @@ function orderCount(rows: Array<{ orders: number }>): number {
   return rows.reduce((sum, row) => sum + row.orders, 0);
 }
 
-function PaidEnrolments({ channels, rows }: { channels: TrackingEnrolmentChannel[]; rows: TrackingEnrolment[] }) {
+function enrolmentKey(row: TrackingEnrolment): string {
+  return `${row.channel}|${row.campaign}|${row.source}|${row.currency}`;
+}
+
+/** "vs 12 orders · $3,400 (1–29 Nov)" for a summary tile. */
+function earlierText(rows: TrackingEnrolmentChannel[], compareLabel?: string): string {
+  const orders = orderCount(rows);
+  const range = compareLabel ? ` (${compareLabel})` : '';
+  return `vs ${orders.toLocaleString('en-GB')} ${orders === 1 ? 'order' : 'orders'} · ${moneyList(rows)}${range}`;
+}
+
+function PaidEnrolments({ channels, rows, previousChannels, previousRows, compareLabel }: {
+  channels: TrackingEnrolmentChannel[];
+  rows: TrackingEnrolment[];
+  previousChannels?: TrackingEnrolmentChannel[];
+  previousRows?: TrackingEnrolment[];
+  compareLabel?: string;
+}) {
   const total = orderCount(channels);
   const meta = channels.filter(row => META_CHANNELS.includes(row.channel));
   const google = channels.filter(row => row.channel === 'google');
+  const earlier = previousChannels;
+  const earlierMeta = earlier?.filter(row => META_CHANNELS.includes(row.channel));
+  const earlierGoogle = earlier?.filter(row => row.channel === 'google');
+  const earlierByKey = new Map<string, number>();
+  for (const row of previousRows ?? []) earlierByKey.set(enrolmentKey(row), (earlierByKey.get(enrolmentKey(row)) ?? 0) + row.orders);
   const metaTagged = orderCount(channels.filter(row => row.channel === 'meta_tagged'));
   const metaUntagged = orderCount(channels.filter(row => row.channel === 'meta_untagged'));
 
@@ -587,22 +609,36 @@ function PaidEnrolments({ channels, rows }: { channels: TrackingEnrolmentChannel
       <p className="mt-1 text-xs text-slate-500">
         Each enrolment is credited to the last ad click we recorded on the device the buyer paid with.
       </p>
-      {total === 0 ? <p className="mt-3 text-sm text-slate-400">No paid enrolments in this period.</p> : (
+      {compareLabel && earlier ? (
+        <p className="mt-1 text-xs text-slate-400">
+          Change compares orders with {compareLabel}. Hover a change to see the earlier number.
+        </p>
+      ) : null}
+      {total === 0 ? (
+        <p className="mt-3 text-sm text-slate-400">
+          No paid enrolments in this period.
+          {earlier && orderCount(earlier) > 0 ? ` ${earlierText(earlier, compareLabel).replace(/^vs /, 'There were ')}.` : ''}
+        </p>
+      ) : (
         <>
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
-            <SummaryTile label="Paid enrolments" orders={total} amount={moneyList(channels)} />
+            <SummaryTile label="Paid enrolments" orders={total} amount={moneyList(channels)} earlier={earlier} compareLabel={compareLabel} />
             <SummaryTile
               label="From Meta (Facebook / Instagram)"
               orders={orderCount(meta)}
               amount={moneyList(meta)}
               note={`${metaTagged} with a campaign tag, ${metaUntagged} without`}
               accent="text-blue-700"
+              earlier={earlierMeta}
+              compareLabel={compareLabel}
             />
             <SummaryTile
               label="From Google Ads"
               orders={orderCount(google)}
               amount={moneyList(google)}
               accent="text-emerald-700"
+              earlier={earlierGoogle}
+              compareLabel={compareLabel}
             />
           </div>
 
@@ -612,6 +648,7 @@ function PaidEnrolments({ channels, rows }: { channels: TrackingEnrolmentChannel
                 <th className="pb-2 font-medium">Where they came from</th>
                 <th className="pb-2 text-right font-medium">Orders</th>
                 <th className="pb-2 text-right font-medium">Amount</th>
+                {earlier ? <th className="pb-2 pl-3 text-right font-medium">Change</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -625,6 +662,8 @@ function PaidEnrolments({ channels, rows }: { channels: TrackingEnrolmentChannel
                     help={def.help}
                     totals={channelRows}
                     campaigns={rows.filter(row => row.channel === def.id)}
+                    earlierOrders={earlier ? orderCount(earlier.filter(row => row.channel === def.id)) : undefined}
+                    earlierByKey={earlier ? earlierByKey : undefined}
                   />
                 );
               })}
@@ -659,28 +698,36 @@ function PaidEnrolments({ channels, rows }: { channels: TrackingEnrolmentChannel
   );
 }
 
-function SummaryTile({ label, orders, amount, note, accent = 'text-slate-900' }: {
+function SummaryTile({ label, orders, amount, note, accent = 'text-slate-900', earlier, compareLabel }: {
   label: string;
   orders: number;
   amount: string;
   note?: string;
   accent?: string;
+  earlier?: TrackingEnrolmentChannel[];
+  compareLabel?: string;
 }) {
   return (
     <div className="rounded-xl border border-slate-200 p-3">
       <p className="text-xs text-slate-500">{label}</p>
-      <p className={`mt-1 text-2xl font-semibold ${accent}`}>{orders.toLocaleString('en-GB')}</p>
+      <p className="mt-1 flex items-baseline gap-2">
+        <span className={`text-2xl font-semibold ${accent}`}>{orders.toLocaleString('en-GB')}</span>
+        {earlier ? <Change now={orders} before={orderCount(earlier)} className="text-xs font-medium" /> : null}
+      </p>
       <p className="text-xs text-slate-500">{amount}</p>
+      {earlier ? <p className="text-xs text-slate-400">{earlierText(earlier, compareLabel)}</p> : null}
       {note ? <p className="mt-1 text-xs text-slate-400">{note}</p> : null}
     </div>
   );
 }
 
-function ChannelGroup({ label, help, totals, campaigns }: {
+function ChannelGroup({ label, help, totals, campaigns, earlierOrders, earlierByKey }: {
   label: string;
   help: string;
   totals: TrackingEnrolmentChannel[];
   campaigns: TrackingEnrolment[];
+  earlierOrders?: number;
+  earlierByKey?: Map<string, number>;
 }) {
   const showCampaigns = campaigns.some(row => row.campaign || row.source);
   return (
@@ -692,12 +739,22 @@ function ChannelGroup({ label, help, totals, campaigns }: {
         </td>
         <td className="pt-3 text-right font-semibold text-slate-900">{orderCount(totals).toLocaleString('en-GB')}</td>
         <td className="pt-3 text-right font-semibold text-slate-900">{moneyList(totals)}</td>
+        {earlierByKey ? (
+          <td className="pl-3 pt-3 text-right text-xs font-medium">
+            <Change now={orderCount(totals)} before={earlierOrders ?? 0} />
+          </td>
+        ) : null}
       </tr>
       {showCampaigns ? campaigns.map(row => (
         <tr key={`${row.channel}-${row.campaign}-${row.source}-${row.currency}`} className="text-slate-600">
           <td className="py-1 pl-4 pr-3 text-xs">{enrolmentCampaignLabel(row)}</td>
           <td className="py-1 text-right text-xs">{row.orders.toLocaleString('en-GB')}</td>
           <td className="py-1 text-right text-xs">{formatMoney(row.amount, row.currency)}</td>
+          {earlierByKey ? (
+            <td className="py-1 pl-3 text-right text-xs">
+              <Change now={row.orders} before={earlierByKey.get(enrolmentKey(row)) ?? 0} />
+            </td>
+          ) : null}
         </tr>
       )) : null}
     </>
@@ -874,7 +931,13 @@ function VisitsTab({ query, showSales }: { query: string | null; showSales: bool
                 <SourceTable rows={tables.sources} />
               </div>
             ) : <p className="text-sm text-slate-500">Filtering tables…</p>}
-            {showSales ? <PaidEnrolments channels={report.enrolmentChannels ?? []} rows={report.enrolments} /> : null}
+            {showSales ? <PaidEnrolments
+                channels={report.enrolmentChannels ?? []}
+                rows={report.enrolments}
+                previousChannels={report.previousEnrolmentChannels}
+                previousRows={report.previousEnrolments}
+                compareLabel={report.previousEnrolmentChannels ? compareLabel : undefined}
+              /> : null}
           </>
         ) : null}
     </>

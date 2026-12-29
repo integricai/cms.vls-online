@@ -33,12 +33,12 @@ import {
 const router = Router();
 const EMPTY_SALES: TrackingSales = { orders: 0, totals: [], products: [], channels: [] };
 
-function withoutSalesFigures<T extends { enrolments: unknown[]; enrolmentChannels: unknown[] }>(
+function withoutSalesFigures<T extends { enrolments: unknown[]; enrolmentChannels: unknown[]; previousEnrolments?: unknown[]; previousEnrolmentChannels?: unknown[] }>(
   role: string | undefined,
   report: T,
 ): T {
   if (role === 'admin') return report;
-  return { ...report, enrolments: [], enrolmentChannels: [] };
+  return { ...report, enrolments: [], enrolmentChannels: [], previousEnrolments: [], previousEnrolmentChannels: [] };
 }
 
 function allowVisitCors(res: { setHeader: (name: string, value: string) => void }): void {
@@ -227,7 +227,9 @@ router.get('/tracking', authGuard, requireRole('admin', 'analyst'), async (req, 
       return;
     }
     const range = trackingRangeFrom(req.query);
-    const report = await withComparison(buildTrackingReport(range, bounds), bounds, range, null);
+    const includeSales = req.user?.role === 'admin';
+    const previousBounds = includeSales ? trackingPreviousBounds(bounds, range) : undefined;
+    const report = await withComparison(buildTrackingReport(range, bounds, previousBounds), bounds, range, null);
     res.json({ ok: true, data: withoutSalesFigures(req.user?.role, report) });
   } catch (err) {
     next(err);
