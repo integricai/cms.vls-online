@@ -256,6 +256,7 @@ export default function ReportsTab() {
   const detailsRef = useRef<HTMLDivElement>(null);
   const [usdRates, setUsdRates] = useState<Record<string, number> | null>(null);
   const [sales, setSales] = useState<SaleListItem[]>([]);
+  const [showTotals, setShowTotals] = useState(false);
   const [compare, setCompare] = useState(true);
   const [previousSales, setPreviousSales] = useState<{ key: string; rows: SaleListItem[] } | null>(null);
   const [tutors, setTutors] = useState<Tutor[]>([]);
@@ -541,7 +542,18 @@ export default function ReportsTab() {
             Compare with the period before
           </label>
           {syncingFees ? <span className="pb-2 text-xs text-slate-500">Updating Stripe fees…</span> : null}
-          <div className="ml-auto flex flex-wrap justify-end gap-3">
+          <div className="ml-auto flex flex-wrap items-start justify-end gap-3">
+            <button
+              type="button"
+              className="basis-full text-right text-xs font-semibold text-brand"
+              aria-expanded={showTotals}
+              aria-controls="report-totals"
+              onClick={() => setShowTotals(open => !open)}
+            >
+              {showTotals ? 'Hide gross and net totals ▴' : 'Show gross and net totals ▾'}
+            </button>
+            {showTotals ? (
+            <div id="report-totals" className="contents">
             <div className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-right">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Gross Payments $</p>
               <p className={`text-lg font-semibold ${loading ? 'text-slate-400' : 'text-slate-900'}`}>
@@ -581,6 +593,8 @@ export default function ReportsTab() {
               <p className="basis-full text-right text-[11px] text-amber-700">
                 No dollar rate for {totals.missingCurrencies.join(', ')}, so those amounts are not in the totals yet.
               </p>
+            ) : null}
+            </div>
             ) : null}
           </div>
         </form>
