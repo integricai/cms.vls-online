@@ -331,6 +331,9 @@ export type TrackingReport = TrackingTables & {
   days: TrackingDay[];
   enrolments: TrackingEnrolment[];
   enrolmentChannels: TrackingEnrolmentChannel[];
+  /** The same, for the comparison period in `previous`. */
+  previousEnrolments?: TrackingEnrolment[];
+  previousEnrolmentChannels?: TrackingEnrolmentChannel[];
 };
 
 /** Campaign and source tables keep their top rows; landing pages and countries are paged on screen, so they keep every row. */
