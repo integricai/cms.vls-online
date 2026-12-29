@@ -67,11 +67,119 @@ export async function recordTrackingVisit(
   `;
 }
 
+export type TrackingBreakdown = Pick<
+  TrackingReport,
+  'channels' | 'campaigns' | 'landingPages' | 'countries' | 'devices' | 'locales' | 'sources'
+>;
+
+// The tables under the Visits chart. channels: null counts every visit; a list counts only visits from those channels.
+export async function buildTrackingBreakdown(
+  bounds: { start: string; end: string },
+  channels: string[] | null,
+): Promise<TrackingBreakdown> {
+  const all = channels === null;
+  const only = channels ?? [];
+  const [channelRows, campaignRows, landingRows, countryRows, sourceRows, deviceRows, localeRows] = await Promise.all([
+    sql`
+      SELECT channel AS label, COUNT(*)::int AS visitors
+      FROM site_tracking_visits
+      WHERE visited_on >= CAST(${bounds.start} AS date)
+        AND visited_on <= CAST(${bounds.end} AS date)
+        AND (${all}::boolean OR COALESCE(channel, 'Direct') = ANY(${only}::text[]))
+      GROUP BY channel
+      ORDER BY visitors DESC, channel
+    `,
+    sql`
+      SELECT
+        campaign AS label,
+        COUNT(*)::int AS visitors,
+        BOOL_OR(channel = 'Meta') AS meta_click,
+        BOOL_OR(channel = 'Google Ads') AS google_click
+      FROM site_tracking_visits
+      WHERE visited_on >= CAST(${bounds.start} AS date)
+        AND visited_on <= CAST(${bounds.end} AS date)
+        AND (${all}::boolean OR COALESCE(channel, 'Direct') = ANY(${only}::text[]))
+        AND campaign IS NOT NULL
+      GROUP BY campaign
+      ORDER BY visitors DESC, campaign
+      LIMIT 12
+    `,
+    sql`
+      SELECT landing_path AS label, COUNT(*)::int AS visitors
+      FROM site_tracking_visits
+      WHERE visited_on >= CAST(${bounds.start} AS date)
+        AND visited_on <= CAST(${bounds.end} AS date)
+        AND (${all}::boolean OR COALESCE(channel, 'Direct') = ANY(${only}::text[]))
+      GROUP BY landing_path
+      ORDER BY visitors DESC, landing_path
+      LIMIT 12
+    `,
+    sql`
+      SELECT country AS label, COUNT(*)::int AS visitors
+      FROM site_tracking_visits
+      WHERE visited_on >= CAST(${bounds.start} AS date)
+        AND visited_on <= CAST(${bounds.end} AS date)
+        AND (${all}::boolean OR COALESCE(channel, 'Direct') = ANY(${only}::text[]))
+      GROUP BY country
+      ORDER BY visitors DESC, country
+      LIMIT 12
+    `,
+    sql`
+      SELECT source, medium, COUNT(*)::int AS visitors
+      FROM site_tracking_visits
+      WHERE visited_on >= CAST(${bounds.start} AS date)
+        AND visited_on <= CAST(${bounds.end} AS date)
+        AND (${all}::boolean OR COALESCE(channel, 'Direct') = ANY(${only}::text[]))
+        AND (source IS NOT NULL OR medium IS NOT NULL)
+      GROUP BY source, medium
+      ORDER BY visitors DESC, source, medium
+      LIMIT 12
+    `,
+    sql`
+      SELECT device AS label, COUNT(*)::int AS visitors
+      FROM site_tracking_visits
+      WHERE visited_on >= CAST(${bounds.start} AS date)
+        AND visited_on <= CAST(${bounds.end} AS date)
+        AND (${all}::boolean OR COALESCE(channel, 'Direct') = ANY(${only}::text[]))
+      GROUP BY device
+      ORDER BY visitors DESC, device
+    `,
+    sql`
+      SELECT locale AS label, COUNT(*)::int AS visitors
+      FROM site_tracking_visits
+      WHERE visited_on >= CAST(${bounds.start} AS date)
+        AND visited_on <= CAST(${bounds.end} AS date)
+        AND (${all}::boolean OR COALESCE(channel, 'Direct') = ANY(${only}::text[]))
+      GROUP BY locale
+      ORDER BY visitors DESC, locale
+    `,
+  ]);
+
+  return {
+    channels: counts(channelRows as CountRow[], 'Direct'),
+    campaigns: (campaignRows as CampaignCountRow[]).map(row => ({
+      label: row.label?.trim() || 'No campaign',
+      visitors: Number(row.visitors) || 0,
+      meta: row.meta_click === true,
+      google: row.google_click === true,
+    })),
+    landingPages: counts(landingRows as CountRow[], '/'),
+    countries: counts(countryRows as CountRow[], 'Unknown'),
+    devices: counts(deviceRows as CountRow[], 'desktop'),
+    locales: counts(localeRows as CountRow[], 'en'),
+    sources: (sourceRows as SourceRow[]).map(row => ({
+      source: row.source?.trim() || 'Not set',
+      medium: row.medium?.trim() || 'Not set',
+      visitors: Number(row.visitors) || 0,
+    })),
+  };
+}
+
 export async function buildTrackingReport(
   range: TrackingRange,
   bounds: { start: string; end: string },
 ): Promise<TrackingReport> {
-  const [channelDayRows, audienceRows, channelRows, campaignRows, landingRows, countryRows, sourceRows, deviceRows, localeRows, enrolmentRows] = await Promise.all([
+  const [channelDayRows, audienceRows, breakdown, enrolmentRows] = await Promise.all([
     sql`
       SELECT visited_on::text AS date, channel AS label, COUNT(*)::int AS visitors
       FROM site_tracking_visits
@@ -100,72 +208,7 @@ export async function buildTrackingReport(
         GROUP BY visits.visitor_key
       ) people
     `,
-    sql`
-      SELECT channel AS label, COUNT(*)::int AS visitors
-      FROM site_tracking_visits
-      WHERE visited_on >= CAST(${bounds.start} AS date)
-        AND visited_on <= CAST(${bounds.end} AS date)
-      GROUP BY channel
-      ORDER BY visitors DESC, channel
-    `,
-    sql`
-      SELECT
-        campaign AS label,
-        COUNT(*)::int AS visitors,
-        BOOL_OR(channel = 'Meta') AS meta_click,
-        BOOL_OR(channel = 'Google Ads') AS google_click
-      FROM site_tracking_visits
-      WHERE visited_on >= CAST(${bounds.start} AS date)
-        AND visited_on <= CAST(${bounds.end} AS date)
-        AND campaign IS NOT NULL
-      GROUP BY campaign
-      ORDER BY visitors DESC, campaign
-      LIMIT 12
-    `,
-    sql`
-      SELECT landing_path AS label, COUNT(*)::int AS visitors
-      FROM site_tracking_visits
-      WHERE visited_on >= CAST(${bounds.start} AS date)
-        AND visited_on <= CAST(${bounds.end} AS date)
-      GROUP BY landing_path
-      ORDER BY visitors DESC, landing_path
-      LIMIT 12
-    `,
-    sql`
-      SELECT country AS label, COUNT(*)::int AS visitors
-      FROM site_tracking_visits
-      WHERE visited_on >= CAST(${bounds.start} AS date)
-        AND visited_on <= CAST(${bounds.end} AS date)
-      GROUP BY country
-      ORDER BY visitors DESC, country
-      LIMIT 12
-    `,
-    sql`
-      SELECT source, medium, COUNT(*)::int AS visitors
-      FROM site_tracking_visits
-      WHERE visited_on >= CAST(${bounds.start} AS date)
-        AND visited_on <= CAST(${bounds.end} AS date)
-        AND (source IS NOT NULL OR medium IS NOT NULL)
-      GROUP BY source, medium
-      ORDER BY visitors DESC, source, medium
-      LIMIT 12
-    `,
-    sql`
-      SELECT device AS label, COUNT(*)::int AS visitors
-      FROM site_tracking_visits
-      WHERE visited_on >= CAST(${bounds.start} AS date)
-        AND visited_on <= CAST(${bounds.end} AS date)
-      GROUP BY device
-      ORDER BY visitors DESC, device
-    `,
-    sql`
-      SELECT locale AS label, COUNT(*)::int AS visitors
-      FROM site_tracking_visits
-      WHERE visited_on >= CAST(${bounds.start} AS date)
-        AND visited_on <= CAST(${bounds.end} AS date)
-      GROUP BY locale
-      ORDER BY visitors DESC, locale
-    `,
+    buildTrackingBreakdown(bounds, null),
     sql`
       SELECT
         COALESCE(NULLIF(BTRIM(utm_campaign), ''), NULLIF(BTRIM(gad_campaign_id), '')) AS campaign,
@@ -209,7 +252,7 @@ export async function buildTrackingReport(
     googleClick: row.google_click === true,
     fromGoogleId: row.from_gad === true,
   })));
-  const channelList = counts(channelRows as CountRow[], 'Direct');
+  const channelList = breakdown.channels;
   const days = assembleTrackingDays(
     bounds.start,
     bounds.end,
@@ -230,22 +273,7 @@ export async function buildTrackingReport(
     uniqueVisits: Number(audience?.unique_visits) || 0,
     returningVisits: Number(audience?.returning_visits) || 0,
     days,
-    channels: channelList,
-    campaigns: (campaignRows as CampaignCountRow[]).map(row => ({
-      label: row.label?.trim() || 'No campaign',
-      visitors: Number(row.visitors) || 0,
-      meta: row.meta_click === true,
-      google: row.google_click === true,
-    })),
-    landingPages: counts(landingRows as CountRow[], '/'),
-    countries: counts(countryRows as CountRow[], 'Unknown'),
-    devices: counts(deviceRows as CountRow[], 'desktop'),
-    locales: counts(localeRows as CountRow[], 'en'),
-    sources: (sourceRows as SourceRow[]).map(row => ({
-      source: row.source?.trim() || 'Not set',
-      medium: row.medium?.trim() || 'Not set',
-      visitors: Number(row.visitors) || 0,
-    })),
+    ...breakdown,
     enrolments: enrolmentSummary.enrolments,
     enrolmentChannels: enrolmentSummary.channels,
   };
