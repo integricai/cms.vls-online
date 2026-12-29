@@ -4,6 +4,7 @@ import { addIsoDays, amountInUsd, londonToday, monthStart, percentChange, shiftM
 
 export type OverviewRange =
   | 'today'
+  | 'yesterday'
   | 'last_7_days'
   | 'last_30_days'
   | 'this_month'
@@ -13,6 +14,7 @@ export type OverviewRange =
 
 export const OVERVIEW_RANGES: Array<{ id: OverviewRange; label: string }> = [
   { id: 'today', label: 'Today' },
+  { id: 'yesterday', label: 'Yesterday' },
   { id: 'last_7_days', label: 'Last 7 days' },
   { id: 'last_30_days', label: 'Last 30 days' },
   { id: 'this_month', label: 'This month' },
@@ -39,6 +41,10 @@ export function periodDays(period: Period): number {
 
 export function overviewPeriod(range: OverviewRange, today = londonToday(), custom?: Period | null): Period {
   if (range === 'today') return { start: today, end: today };
+  if (range === 'yesterday') {
+    const day = addIsoDays(today, -1);
+    return { start: day, end: day };
+  }
   if (range === 'last_7_days') return { start: addIsoDays(today, -6), end: today };
   if (range === 'last_30_days') return { start: addIsoDays(today, -29), end: today };
   if (range === 'last_month') {

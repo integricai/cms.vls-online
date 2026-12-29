@@ -28,6 +28,10 @@ assert.deepStrictEqual(previousPeriod('last_7_days', { start: '2026-12-18', end:
 assert.deepStrictEqual(previousPeriod('today', { start: '2026-12-24', end: '2026-12-24' }), {
   start: '2026-12-23', end: '2026-12-23', label: 'yesterday',
 });
+assert.deepStrictEqual(overviewPeriod('yesterday', '2026-12-01'), { start: '2026-11-30', end: '2026-11-30' });
+assert.deepStrictEqual(previousPeriod('yesterday', { start: '2026-11-30', end: '2026-11-30' }), {
+  start: '2026-11-29', end: '2026-11-29', label: 'the day before',
+});
 
 // Buckets: days up to a month, weeks up to four months, months beyond.
 assert.strictEqual(periodDays({ start: '2026-12-01', end: '2026-12-24' }), 24);
