@@ -33,6 +33,34 @@ function changeText(item: OverviewKpi): string {
   return `${arrow} ${Math.abs(Math.round(item.changePercent))}%`;
 }
 
+/**
+ * "▲ 12%" in green or "▼ 8%" in red against the comparison period, "New" when it had none.
+ * Pass upIsGood={false} for figures where a rise is bad news (refunds, fees).
+ */
+function RowChange({ now, before, label, money = true, upIsGood = true }: {
+  now: number;
+  before: number;
+  label: string;
+  money?: boolean;
+  upIsGood?: boolean;
+}) {
+  const earlier = money ? formatMoney(before, 'USD', before >= 1000) : before.toLocaleString('en-GB');
+  const title = `${label}: ${earlier}`;
+  if (before === 0) {
+    return now === 0
+      ? <span className="text-xs text-slate-300" title={title}>–</span>
+      : <span className={`text-xs font-semibold ${upIsGood ? 'text-green-700' : 'text-red-700'}`} title={title}>New</span>;
+  }
+  const percent = Math.round(((now - before) / before) * 100);
+  if (percent === 0) return <span className="text-xs font-semibold text-slate-400" title={title}>0%</span>;
+  const good = (percent > 0) === upIsGood;
+  return (
+    <span className={`whitespace-nowrap text-xs font-semibold ${good ? 'text-green-700' : 'text-red-700'}`} title={title}>
+      {percent > 0 ? '▲' : '▼'} {Math.abs(percent).toLocaleString('en-GB')}%
+    </span>
+  );
+}
+
 function sparkPoints(values: number[]): string {
   if (values.length === 0) return '';
   const max = Math.max(...values);
@@ -176,21 +204,29 @@ function chartTitle(overview: SalesOverview): string {
   return overview.chart.length > 0 && overview.chart[0].label.length <= 3 ? 'Revenue by month' : 'Revenue by week';
 }
 
-function WaterfallRow({ label, amount, percent, colour, negative = false, strong = false }: {
+function WaterfallRow({ label, amount, percent, colour, negative = false, strong = false, previous, compareLabel }: {
   label: string;
   amount: number;
   percent: number;
   colour: string;
   negative?: boolean;
   strong?: boolean;
+  /** The same line in the comparison period; leave out to hide the change. */
+  previous?: number;
+  compareLabel?: string;
 }) {
   return (
     <div>
       <div className="mb-1 flex justify-between gap-3">
         {strong ? <strong>{label}</strong> : <span>{label}</span>}
-        {negative ? <span className="text-red-700">−{formatMoney(amount, 'USD', true)}</span> : (
-          <strong className={strong ? 'text-green-800' : ''}>{formatMoney(amount, 'USD', true)}</strong>
-        )}
+        <span className="flex items-baseline gap-2">
+          {previous !== undefined ? (
+            <RowChange now={amount} before={previous} label={`Before (${compareLabel})`} upIsGood={!negative} />
+          ) : null}
+          {negative ? <span className="text-red-700">−{formatMoney(amount, 'USD', true)}</span> : (
+            <strong className={strong ? 'text-green-800' : ''}>{formatMoney(amount, 'USD', true)}</strong>
+          )}
+        </span>
       </div>
       <div className="h-2 rounded-full bg-slate-100">
         <div className="h-2 rounded-full" style={{ width: `${Math.max(0, Math.min(100, percent))}%`, background: colour }} />
@@ -289,6 +325,10 @@ export default function DashboardTab() {
   const otherShare = overview ? Math.round(overview.countries.slice(4).reduce((sum, row) => sum + row.share, 0) * 10) / 10 : 0;
   const maxShare = Math.max(...countries.map(row => row.share), otherShare, 1);
   const funnel = overview?.abandoned;
+  const earlier = compare && overview ? overview.waterfall.previous : undefined;
+  const compareLabel = overview ? `Before (${overview.previous.label})` : 'Before';
+  const otherPrevious = overview ? overview.countries.slice(4).reduce((sum, row) => sum + row.previousRevenue, 0) : 0;
+  const otherRevenue = overview ? overview.countries.slice(4).reduce((sum, row) => sum + row.revenue, 0) : 0;
 
   return (
     <div className={`flex flex-col gap-[18px] ${loading && overview ? 'opacity-70 transition-opacity' : ''}`}>
@@ -382,11 +422,11 @@ export default function DashboardTab() {
               <p className="m-0 mb-3.5 text-[12.5px] text-slate-600">Where this period's money went</p>
               {waterfall ? (
                 <div className="flex flex-col gap-2.5 text-[13.5px]">
-                  <WaterfallRow label="Gross sales" amount={waterfall.gross} percent={100} colour={BRAND} />
-                  <WaterfallRow label="Refunds" amount={waterfall.refunds} percent={(waterfall.refunds / grossBase) * 100} colour="#F59E0B" negative />
-                  <WaterfallRow label="Stripe and PayPal fees, currency conversion" amount={waterfall.fees} percent={(waterfall.fees / grossBase) * 100} colour="#F59E0B" negative />
+                  <WaterfallRow label="Gross sales" amount={waterfall.gross} percent={100} colour={BRAND} previous={earlier?.gross} compareLabel={overview.previous.label} />
+                  <WaterfallRow label="Refunds" amount={waterfall.refunds} percent={(waterfall.refunds / grossBase) * 100} colour="#F59E0B" negative previous={earlier?.refunds} compareLabel={overview.previous.label} />
+                  <WaterfallRow label="Stripe and PayPal fees, currency conversion" amount={waterfall.fees} percent={(waterfall.fees / grossBase) * 100} colour="#F59E0B" negative previous={earlier?.fees} compareLabel={overview.previous.label} />
                   <div className="border-t border-slate-200 pt-2.5">
-                    <WaterfallRow label="Net earnings" amount={waterfall.net} percent={(waterfall.net / grossBase) * 100} colour="#16A34A" strong />
+                    <WaterfallRow label="Net earnings" amount={waterfall.net} percent={(waterfall.net / grossBase) * 100} colour="#16A34A" strong previous={earlier?.net} compareLabel={overview.previous.label} />
                   </div>
                 </div>
               ) : null}
@@ -400,11 +440,20 @@ export default function DashboardTab() {
                   <div key={product.name}>
                     <div className="mb-1 flex justify-between gap-2.5 text-[13.5px]">
                       <span className="min-w-0 truncate" title={product.name}>{product.name}</span>
-                      <strong className="whitespace-nowrap">{formatMoney(product.revenue, 'USD', true)}</strong>
+                      <span className="flex items-baseline gap-2">
+                        {compare ? <RowChange now={product.revenue} before={product.previousRevenue} label={compareLabel} /> : null}
+                        <strong className="whitespace-nowrap">{formatMoney(product.revenue, 'USD', true)}</strong>
+                      </span>
                     </div>
                     <div className="flex items-center gap-2">
                       <ShareBar percent={(product.revenue / topRevenue) * 100} />
-                      <span className="whitespace-nowrap text-xs text-slate-500">{product.orders} order{product.orders === 1 ? '' : 's'}</span>
+                      <span
+                        className="whitespace-nowrap text-xs text-slate-500"
+                        title={compare ? `${compareLabel}: ${product.previousOrders} order${product.previousOrders === 1 ? '' : 's'}` : undefined}
+                      >
+                        {product.orders} order{product.orders === 1 ? '' : 's'}
+                        {compare ? ` (was ${product.previousOrders})` : ''}
+                      </span>
                     </div>
                   </div>
                 ))}
@@ -418,14 +467,23 @@ export default function DashboardTab() {
                   <div key={row.code}>
                     <div className="mb-1 flex justify-between text-[13.5px]">
                       <span title={formatMoney(row.revenue)}>{countryLabel(row.code)}</span>
-                      <strong>{row.share}%</strong>
+                      <span className="flex items-baseline gap-2">
+                        {compare ? <RowChange now={row.revenue} before={row.previousRevenue} label={compareLabel} /> : null}
+                        <strong>{row.share}%</strong>
+                      </span>
                     </div>
                     <ShareBar percent={(row.share / maxShare) * 100} colour="#3B6FD6" />
                   </div>
                 ))}
                 {otherShare > 0 ? (
                   <div>
-                    <div className="mb-1 flex justify-between text-[13.5px]"><span>Other</span><strong>{otherShare}%</strong></div>
+                    <div className="mb-1 flex justify-between text-[13.5px]">
+                      <span>Other</span>
+                      <span className="flex items-baseline gap-2">
+                        {compare ? <RowChange now={otherRevenue} before={otherPrevious} label={compareLabel} /> : null}
+                        <strong>{otherShare}%</strong>
+                      </span>
+                    </div>
                     <ShareBar percent={(otherShare / maxShare) * 100} colour="#3B6FD6" />
                   </div>
                 ) : null}
@@ -439,16 +497,20 @@ export default function DashboardTab() {
                     <th scope="col" className="pb-2 font-semibold">Category</th>
                     <th scope="col" className="pb-2 text-right font-semibold">Orders</th>
                     <th scope="col" className="pb-2 text-right font-semibold">Revenue</th>
+                    {compare ? <th scope="col" className="pb-2 pl-3 text-right font-semibold">Change</th> : null}
                   </tr>
                 </thead>
                 <tbody>
                   {overview.categories.length === 0 ? (
-                    <tr className="border-t border-slate-100"><td colSpan={3} className="py-2.5 text-slate-500">No sales in this period.</td></tr>
+                    <tr className="border-t border-slate-100"><td colSpan={compare ? 4 : 3} className="py-2.5 text-slate-500">No sales in this period.</td></tr>
                   ) : overview.categories.map(row => (
                     <tr key={row.category} className="border-t border-slate-100">
                       <td className="py-[9px]"><span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[12.5px] font-semibold text-indigo-800">{row.category}</span></td>
-                      <td className="text-right">{row.orders}</td>
+                      <td className="text-right" title={compare ? `${compareLabel}: ${row.previousOrders}` : undefined}>{row.orders}</td>
                       <td className="text-right font-semibold">{formatMoney(row.revenue, 'USD', true)}</td>
+                      {compare ? (
+                        <td className="pl-3 text-right"><RowChange now={row.revenue} before={row.previousRevenue} label={compareLabel} /></td>
+                      ) : null}
                     </tr>
                   ))}
                 </tbody>

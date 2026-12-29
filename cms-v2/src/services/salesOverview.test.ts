@@ -92,13 +92,26 @@ assert.strictEqual(byId.new_students.previous, 1);
 assert.strictEqual(byId.refunds.upIsGood, false);
 assert.deepStrictEqual(overview.missingCurrencies, ['ZAR']);
 
-assert.deepStrictEqual(overview.waterfall, { gross: 700, refunds: 200, fees: 10, net: 490 });
+assert.deepStrictEqual(overview.waterfall, {
+  gross: 700, refunds: 200, fees: 10, net: 490,
+  previous: { gross: 1000, refunds: 0, fees: 0, net: 1000 },
+});
 assert.strictEqual(overview.chart.length, 24);
 assert.strictEqual(overview.chart[1].gross, 300);
 assert.strictEqual(overview.chart[1].previousGross, 1000, '2 Nov lines up with 2 Dec');
 
 assert.deepStrictEqual(overview.products.map(item => item.name), ['ACCA Course Bundle', 'CIMA Courses Combo Pack', 'Payment orders']);
 assert.deepStrictEqual(overview.countries.map(item => [item.code, item.share]), [['PK', 80], ['GB', 20]]);
+assert.deepStrictEqual(
+  overview.products.map(item => [item.previousRevenue, item.previousOrders]),
+  [[1000, 1], [0, 0], [0, 0]],
+  'each product carries its figures from the comparison period',
+);
+assert.deepStrictEqual(overview.countries.map(item => item.previousRevenue), [1000, 0]);
+assert.deepStrictEqual(overview.categories.map(item => [item.category, item.previousRevenue, item.previousOrders]), [
+  ['Course', 1000, 1],
+  ['Payment Order', 0, 0],
+]);
 
 assert.strictEqual(overview.alerts[0].tone, 'down');
 assert.strictEqual(overview.alerts[0].title, 'This month down 50%');

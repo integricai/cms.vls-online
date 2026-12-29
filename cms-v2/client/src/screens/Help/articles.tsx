@@ -491,10 +491,14 @@ export const HELP_ARTICLES: HelpArticle[] = [
         <H>Dashboard</H>
         <Shot src="sales" alt="Sales dashboard with period buttons, totals and charts (figures blurred)" />
         <Bullets>
-          <li>Pick a period at the top (<UI>Today</UI>, <UI>This month</UI>, <UI>Custom…</UI>). Tick <UI>Compare</UI> to see the change against last month.</li>
+          <li>Pick a period at the top (<UI>Today</UI>, <UI>This month</UI>, <UI>Custom…</UI>). Tick <UI>Compare</UI> to see the change against the period before (for <UI>This month</UI>, the same days last month).</li>
           <li>The cards show gross sales, net earnings, orders, average order, refunds and new students.</li>
           <li><strong>From gross to net</strong> shows where the money went: refunds and Stripe/PayPal fees.</li>
           <li>Below are top products, sales by country and by category. <UI>Export CSV</UI> downloads the period.</li>
+          <li>
+            With <UI>Compare</UI> ticked, every line in From gross to net, each product, country and category also shows
+            ▲ or ▼ against the earlier period. Green is good news (for refunds and fees, going down is green). Hover over it for the earlier amount.
+          </li>
         </Bullets>
         <Note>All figures are in US dollars. Test (sandbox) checkouts are left out.</Note>
         <H>Transactions</H>
