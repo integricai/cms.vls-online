@@ -526,6 +526,22 @@ export const HELP_ARTICLES: HelpArticle[] = [
           <li>The table shows the number of sales, total sales, Stripe/PayPal fees and net for each row. Click a number of sales to see those sales.</li>
           <li><UI>Export summary (CSV)</UI> downloads the table as a spreadsheet.</li>
         </Steps>
+        <H id="reports-compare">Comparing with the period before</H>
+        <Bullets>
+          <li>
+            With <UI>Compare with the period before</UI> ticked, Gross and Net show ▲ or ▼ against the earlier period,
+            and the table gets a <UI>Change</UI> column on total sales. Hover over a change for the earlier sales and amount.
+          </li>
+          <li>
+            The earlier period: for this month, the same days last month; for one day, the day before; for up to a week,
+            the week before; for this year, the same days last year; otherwise the same number of days just before.
+          </li>
+          <li>
+            Each course is compared with the same course. Each day is compared with the matching day (5 Dec with 5 Nov),
+            and each month with the month the same distance back. The course and search filters apply to both periods.
+          </li>
+          <li><UI>All time</UI> has nothing before it, so it shows no change.</li>
+        </Bullets>
         <H>Picking courses</H>
         <Shot src="sales-reports-courses" alt="Course list with a search box and tick boxes (figures blurred)" />
         <Bullets>
