@@ -1,4 +1,5 @@
 import assert from 'assert';
+import { compareTrackingTables, trackingPreviousBounds, type TrackingTables } from '../../shared/siteTracking';
 import { classifyTrackingVisit, cleanSessionId, parseTrackingVisit, trackingAllowed, TRACKING_CONSENT_REGIONS, type TrackingVisitInput } from './siteTracking';
 
 function visit(overrides: Partial<TrackingVisitInput> = {}): TrackingVisitInput {
@@ -97,6 +98,27 @@ run('only the uk waits for accept', () => {
   assert.strictEqual(trackingAllowed('unknown', null, TRACKING_CONSENT_REGIONS), false);
   assert.strictEqual(trackingAllowed('granted', 'GB', TRACKING_CONSENT_REGIONS), true);
   assert.strictEqual(trackingAllowed('denied', 'DE', TRACKING_CONSENT_REGIONS), false);
+});
+
+run('compares Visits with the right earlier period', () => {
+  const prev = (start: string, end: string, range: Parameters<typeof trackingPreviousBounds>[1]) => trackingPreviousBounds({ start, end }, range);
+  assert.deepStrictEqual(prev('2026-12-01', '2026-12-03', 'this_month'), { start: '2026-11-01', end: '2026-11-03' });
+  assert.deepStrictEqual(prev('2026-12-01', '2026-12-29', 'this_month'), { start: '2026-11-01', end: '2026-11-29' });
+  assert.deepStrictEqual(prev('2026-03-01', '2026-03-31', 'last_month'), { start: '2026-02-01', end: '2026-02-28' });
+  assert.deepStrictEqual(prev('2026-01-01', '2026-01-31', 'last_month'), { start: '2025-12-01', end: '2025-12-31' });
+  assert.deepStrictEqual(prev('2026-12-28', '2026-12-29', 'this_week'), { start: '2026-12-21', end: '2026-12-22' });
+  assert.deepStrictEqual(prev('2026-12-01', '2026-12-01', 'today'), { start: '2026-11-30', end: '2026-11-30' });
+  assert.deepStrictEqual(prev('2026-12-10', '2026-12-24', 'custom'), { start: '2026-11-25', end: '2026-12-09' });
+});
+
+run('puts the earlier period on every row', () => {
+  const empty: TrackingTables = { visitors: 0, uniqueVisits: 0, returningVisits: 0, channels: [], campaigns: [], landingPages: [], countries: [], devices: [], locales: [], sources: [] };
+  const now: TrackingTables = { ...empty, visitors: 5, countries: [{ label: 'IN', visitors: 3 }, { label: 'US', visitors: 2 }], sources: [{ source: 'google', medium: 'organic', visitors: 5 }] };
+  const before: TrackingTables = { ...empty, visitors: 4, countries: [{ label: 'IN', visitors: 4 }], sources: [{ source: 'google', medium: 'organic', visitors: 1 }] };
+  const compared = compareTrackingTables(now, before, { start: '2026-11-01', end: '2026-11-29' });
+  assert.deepStrictEqual(compared.countries.map(row => row.previous), [4, 0]);
+  assert.strictEqual(compared.sources[0].previous, 1);
+  assert.deepStrictEqual(compared.previous, { start: '2026-11-01', end: '2026-11-29', visitors: 4, uniqueVisits: 0, returningVisits: 0 });
 });
 
 console.log('siteTracking.test.ts ok');

@@ -1,5 +1,5 @@
 import { sql } from '../db/client';
-import { assembleTrackingDays, summarizeEnrolments, type TrackingRange, type TrackingReport } from '../../shared/siteTracking';
+import { assembleTrackingDays, summarizeEnrolments, type TrackingRange, type TrackingReport, type TrackingTables } from '../../shared/siteTracking';
 import { siteVisitorKey } from './siteAnalytics';
 import type { ClassifiedTrackingVisit } from '../services/siteTracking';
 
@@ -67,10 +67,7 @@ export async function recordTrackingVisit(
   `;
 }
 
-export type TrackingBreakdown = Pick<
-  TrackingReport,
-  'channels' | 'campaigns' | 'landingPages' | 'countries' | 'devices' | 'locales' | 'sources'
->;
+export type TrackingBreakdown = TrackingTables;
 
 // The tables under the Visits chart. channels: null counts every visit; a list counts only visits from those channels.
 export async function buildTrackingBreakdown(
@@ -79,7 +76,7 @@ export async function buildTrackingBreakdown(
 ): Promise<TrackingBreakdown> {
   const all = channels === null;
   const only = channels ?? [];
-  const [channelRows, campaignRows, landingRows, countryRows, sourceRows, deviceRows, localeRows] = await Promise.all([
+  const [channelRows, campaignRows, landingRows, countryRows, sourceRows, deviceRows, localeRows, audienceRows] = await Promise.all([
     sql`
       SELECT channel AS label, COUNT(*)::int AS visitors
       FROM site_tracking_visits
@@ -102,7 +99,6 @@ export async function buildTrackingBreakdown(
         AND campaign IS NOT NULL
       GROUP BY campaign
       ORDER BY visitors DESC, campaign
-      LIMIT 12
     `,
     sql`
       SELECT landing_path AS label, COUNT(*)::int AS visitors
@@ -112,7 +108,6 @@ export async function buildTrackingBreakdown(
         AND (${all}::boolean OR COALESCE(channel, 'Direct') = ANY(${only}::text[]))
       GROUP BY landing_path
       ORDER BY visitors DESC, landing_path
-      LIMIT 12
     `,
     sql`
       SELECT country AS label, COUNT(*)::int AS visitors
@@ -122,7 +117,6 @@ export async function buildTrackingBreakdown(
         AND (${all}::boolean OR COALESCE(channel, 'Direct') = ANY(${only}::text[]))
       GROUP BY country
       ORDER BY visitors DESC, country
-      LIMIT 12
     `,
     sql`
       SELECT source, medium, COUNT(*)::int AS visitors
@@ -133,7 +127,6 @@ export async function buildTrackingBreakdown(
         AND (source IS NOT NULL OR medium IS NOT NULL)
       GROUP BY source, medium
       ORDER BY visitors DESC, source, medium
-      LIMIT 12
     `,
     sql`
       SELECT device AS label, COUNT(*)::int AS visitors
@@ -153,10 +146,37 @@ export async function buildTrackingBreakdown(
       GROUP BY locale
       ORDER BY visitors DESC, locale
     `,
+    sql`
+      SELECT
+        COUNT(*)::int AS unique_visits,
+        COUNT(*) FILTER (WHERE day_count > 1 OR has_earlier)::int AS returning_visits
+      FROM (
+        SELECT
+          visits.visitor_key,
+          COUNT(*)::int AS day_count,
+          EXISTS (
+            SELECT 1
+            FROM site_tracking_visits earlier
+            WHERE earlier.visitor_key = visits.visitor_key
+              AND earlier.visited_on < CAST(${bounds.start} AS date)
+          ) AS has_earlier
+        FROM site_tracking_visits visits
+        WHERE visits.visited_on >= CAST(${bounds.start} AS date)
+          AND visits.visited_on <= CAST(${bounds.end} AS date)
+          AND (${all}::boolean OR COALESCE(visits.channel, 'Direct') = ANY(${only}::text[]))
+        GROUP BY visits.visitor_key
+      ) people
+    `,
   ]);
 
+  const channelList = counts(channelRows as CountRow[], 'Direct');
+  const audience = (audienceRows as AudienceRow[])[0];
   return {
-    channels: counts(channelRows as CountRow[], 'Direct'),
+    // Returning counts a person seen on an earlier day through any channel.
+    visitors: channelList.reduce((sum, row) => sum + row.visitors, 0),
+    uniqueVisits: Number(audience?.unique_visits) || 0,
+    returningVisits: Number(audience?.returning_visits) || 0,
+    channels: channelList,
     campaigns: (campaignRows as CampaignCountRow[]).map(row => ({
       label: row.label?.trim() || 'No campaign',
       visitors: Number(row.visitors) || 0,
@@ -179,7 +199,7 @@ export async function buildTrackingReport(
   range: TrackingRange,
   bounds: { start: string; end: string },
 ): Promise<TrackingReport> {
-  const [channelDayRows, audienceRows, breakdown, enrolmentRows] = await Promise.all([
+  const [channelDayRows, breakdown, enrolmentRows] = await Promise.all([
     sql`
       SELECT visited_on::text AS date, channel AS label, COUNT(*)::int AS visitors
       FROM site_tracking_visits
@@ -187,26 +207,6 @@ export async function buildTrackingReport(
         AND visited_on <= CAST(${bounds.end} AS date)
       GROUP BY visited_on, channel
       ORDER BY visited_on
-    `,
-    sql`
-      SELECT
-        COUNT(*)::int AS unique_visits,
-        COUNT(*) FILTER (WHERE day_count > 1 OR has_earlier)::int AS returning_visits
-      FROM (
-        SELECT
-          visits.visitor_key,
-          COUNT(*)::int AS day_count,
-          EXISTS (
-            SELECT 1
-            FROM site_tracking_visits earlier
-            WHERE earlier.visitor_key = visits.visitor_key
-              AND earlier.visited_on < CAST(${bounds.start} AS date)
-          ) AS has_earlier
-        FROM site_tracking_visits visits
-        WHERE visits.visited_on >= CAST(${bounds.start} AS date)
-          AND visits.visited_on <= CAST(${bounds.end} AS date)
-        GROUP BY visits.visitor_key
-      ) people
     `,
     buildTrackingBreakdown(bounds, null),
     sql`
@@ -263,15 +263,11 @@ export async function buildTrackingReport(
     })),
     channelList.map(row => row.label),
   );
-  const audience = (audienceRows as AudienceRow[])[0];
 
   return {
     range,
     start: bounds.start,
     end: bounds.end,
-    visitors: days.reduce((sum, day) => sum + day.visitors, 0),
-    uniqueVisits: Number(audience?.unique_visits) || 0,
-    returningVisits: Number(audience?.returning_visits) || 0,
     days,
     ...breakdown,
     enrolments: enrolmentSummary.enrolments,

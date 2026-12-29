@@ -1,7 +1,15 @@
 import { Router } from 'express';
 import { authGuard, requireRole } from '../middleware/authGuard';
 import { trackPageRateLimit, visitIpRateLimit } from '../middleware/rateLimit';
-import { isTrackingPreset, trackingCustomBounds, trackingPresetBounds } from '../../shared/siteTracking';
+import {
+  compareTrackingTables,
+  isTrackingPreset,
+  trackingCustomBounds,
+  trackingPresetBounds,
+  trackingPreviousBounds,
+  type TrackingRange,
+  type TrackingTables,
+} from '../../shared/siteTracking';
 import { buildTrackingBreakdown, buildTrackingReport, recordTrackingVisit } from '../models/siteTracking';
 import { buildPathReport, recordSessionPage } from '../models/sitePath';
 import { listTrackingNames } from '../models/siteUrl';
@@ -190,29 +198,43 @@ router.get('/paths', authGuard, requireRole('admin', 'analyst'), async (req, res
   }
 });
 
+function trackingRangeFrom(query: { range?: unknown }): TrackingRange {
+  const requested = String(query.range ?? 'this_month');
+  return requested === 'custom' ? 'custom' : isTrackingPreset(requested) ? requested : 'this_month';
+}
+
+/** Counts the comparison period too and puts its figure on every row. */
+async function withComparison<T extends TrackingTables>(
+  current: Promise<T>,
+  bounds: { start: string; end: string },
+  range: TrackingRange,
+  channels: string[] | null,
+): Promise<T> {
+  const previousBounds = trackingPreviousBounds(bounds, range);
+  const [now, before] = await Promise.all([
+    current.then(namedLandingPages),
+    buildTrackingBreakdown(previousBounds, channels).then(namedLandingPages),
+  ]);
+  return compareTrackingTables(now, before, previousBounds);
+}
+
 router.get('/tracking', authGuard, requireRole('admin', 'analyst'), async (req, res, next) => {
   try {
-    const requested = String(req.query.range ?? 'this_month');
     res.setHeader('Cache-Control', 'no-store');
-    if (requested === 'custom') {
-      const bounds = trackingCustomBounds(String(req.query.start ?? ''), String(req.query.end ?? ''));
-      if (!bounds) {
-        res.status(400).json({ ok: false, error: 'Choose a start date and an end date within one year.' });
-        return;
-      }
-      const report = await namedLandingPages(await buildTrackingReport('custom', bounds));
-      res.json({ ok: true, data: withoutSalesFigures(req.user?.role, report) });
+    const bounds = failedPaymentBounds(req.query);
+    if (!bounds) {
+      res.status(400).json({ ok: false, error: 'Choose a start date and an end date within one year.' });
       return;
     }
-    const range = isTrackingPreset(requested) ? requested : 'this_month';
-    const report = await namedLandingPages(await buildTrackingReport(range, trackingPresetBounds(range)));
+    const range = trackingRangeFrom(req.query);
+    const report = await withComparison(buildTrackingReport(range, bounds), bounds, range, null);
     res.json({ ok: true, data: withoutSalesFigures(req.user?.role, report) });
   } catch (err) {
     next(err);
   }
 });
 
-// The tables under the Visits chart, counted only for the channels ticked above it.
+// The headline figures and tables under the Visits chart, counted only for the channels ticked above it.
 router.get('/tracking/breakdown', authGuard, requireRole('admin', 'analyst'), async (req, res, next) => {
   try {
     res.setHeader('Cache-Control', 'no-store');
@@ -226,7 +248,7 @@ router.get('/tracking/breakdown', authGuard, requireRole('admin', 'analyst'), as
       .split(',')
       .map(name => name.trim())
       .filter(name => known.has(name));
-    res.json({ ok: true, data: await namedLandingPages(await buildTrackingBreakdown(bounds, channels)) });
+    res.json({ ok: true, data: await withComparison(buildTrackingBreakdown(bounds, channels), bounds, trackingRangeFrom(req.query), channels) });
   } catch (err) {
     next(err);
   }
