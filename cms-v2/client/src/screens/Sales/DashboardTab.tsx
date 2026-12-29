@@ -243,6 +243,31 @@ function ShareBar({ percent, colour = BRAND }: { percent: number; colour?: strin
   );
 }
 
+const ROWS_PER_PAGE = 5;
+
+/** "6–10 of 23" with Previous / Next under a list; hidden when everything fits on one page. */
+function CardPager({ page, pages, total, noun, onPage }: {
+  page: number;
+  pages: number;
+  total: number;
+  noun: string;
+  onPage: (page: number) => void;
+}) {
+  if (pages <= 1) return null;
+  const from = page * ROWS_PER_PAGE + 1;
+  const to = Math.min(total, (page + 1) * ROWS_PER_PAGE);
+  const button = 'h-7 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 disabled:opacity-40';
+  return (
+    <div className="mt-1 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs text-slate-500">
+      <span>{from}–{to} of {total} {noun}</span>
+      <span className="flex gap-1.5">
+        <button type="button" className={button} disabled={page === 0} onClick={() => onPage(page - 1)}>Previous</button>
+        <button type="button" className={button} disabled={page >= pages - 1} onClick={() => onPage(page + 1)}>Next</button>
+      </span>
+    </div>
+  );
+}
+
 const FUNNEL_COLOURS = ['#CBD5E1', '#94A3B8', '#64748B', BRAND];
 
 export default function DashboardTab() {
@@ -255,6 +280,14 @@ export default function DashboardTab() {
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
+  const [productPage, setProductPage] = useState(0);
+  const [countryPage, setCountryPage] = useState(0);
+
+  // A new period brings new rows: start both lists from their first page.
+  useEffect(() => {
+    setProductPage(0);
+    setCountryPage(0);
+  }, [range, customFrom, customTo]);
 
   useEffect(() => {
     let cancelled = false;
@@ -319,16 +352,19 @@ export default function DashboardTab() {
 
   const waterfall = overview?.waterfall;
   const grossBase = waterfall && waterfall.gross > 0 ? waterfall.gross : 1;
-  const topProducts = overview?.products.slice(0, 5) ?? [];
-  const topRevenue = topProducts[0]?.revenue || 1;
-  const countries = overview ? [...overview.countries.slice(0, 4)] : [];
-  const otherShare = overview ? Math.round(overview.countries.slice(4).reduce((sum, row) => sum + row.share, 0) * 10) / 10 : 0;
-  const maxShare = Math.max(...countries.map(row => row.share), otherShare, 1);
+  const allProducts = overview?.products ?? [];
+  const productPages = Math.max(1, Math.ceil(allProducts.length / ROWS_PER_PAGE));
+  const productPageNow = Math.min(productPage, productPages - 1);
+  const topProducts = allProducts.slice(productPageNow * ROWS_PER_PAGE, (productPageNow + 1) * ROWS_PER_PAGE);
+  const topRevenue = allProducts[0]?.revenue || 1;
+  const allCountries = overview?.countries ?? [];
+  const countryPages = Math.max(1, Math.ceil(allCountries.length / ROWS_PER_PAGE));
+  const countryPageNow = Math.min(countryPage, countryPages - 1);
+  const countries = allCountries.slice(countryPageNow * ROWS_PER_PAGE, (countryPageNow + 1) * ROWS_PER_PAGE);
+  const maxShare = Math.max(...allCountries.map(row => row.share), 1);
   const funnel = overview?.abandoned;
   const earlier = compare && overview ? overview.waterfall.previous : undefined;
   const compareLabel = overview ? `Before (${overview.previous.label})` : 'Before';
-  const otherPrevious = overview ? overview.countries.slice(4).reduce((sum, row) => sum + row.previousRevenue, 0) : 0;
-  const otherRevenue = overview ? overview.countries.slice(4).reduce((sum, row) => sum + row.revenue, 0) : 0;
 
   return (
     <div className={`flex flex-col gap-[18px] ${loading && overview ? 'opacity-70 transition-opacity' : ''}`}>
@@ -457,6 +493,13 @@ export default function DashboardTab() {
                     </div>
                   </div>
                 ))}
+                <CardPager
+                  page={productPageNow}
+                  pages={productPages}
+                  total={allProducts.length}
+                  noun="products"
+                  onPage={setProductPage}
+                />
               </div>
             </Card>
 
@@ -475,18 +518,13 @@ export default function DashboardTab() {
                     <ShareBar percent={(row.share / maxShare) * 100} colour="#3B6FD6" />
                   </div>
                 ))}
-                {otherShare > 0 ? (
-                  <div>
-                    <div className="mb-1 flex justify-between text-[13.5px]">
-                      <span>Other</span>
-                      <span className="flex items-baseline gap-2">
-                        {compare ? <RowChange now={otherRevenue} before={otherPrevious} label={compareLabel} /> : null}
-                        <strong>{otherShare}%</strong>
-                      </span>
-                    </div>
-                    <ShareBar percent={(otherShare / maxShare) * 100} colour="#3B6FD6" />
-                  </div>
-                ) : null}
+                <CardPager
+                  page={countryPageNow}
+                  pages={countryPages}
+                  total={allCountries.length}
+                  noun="countries"
+                  onPage={setCountryPage}
+                />
               </div>
             </Card>
 
