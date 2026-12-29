@@ -255,6 +255,23 @@ export interface AbandonedFunnel {
   recovered: number;
 }
 
+export interface OverviewWaterfall {
+  gross: number;
+  refunds: number;
+  fees: number;
+  net: number;
+}
+
+function waterfallOf(totals: PeriodTotals): OverviewWaterfall {
+  return {
+    gross: totals.gross,
+    refunds: totals.refunds,
+    // Stripe fees plus any currency conversion, so the four lines always add up.
+    fees: round(Math.max(0, totals.gross - totals.refunds - totals.net)),
+    net: totals.net,
+  };
+}
+
 export interface SalesOverviewFigures {
   range: OverviewRange;
   rangeLabel: string;
@@ -262,10 +279,11 @@ export interface SalesOverviewFigures {
   previous: Period & { label: string };
   kpis: OverviewKpi[];
   chart: Array<{ label: string; start: string; end: string; gross: number; previousGross: number }>;
-  waterfall: { gross: number; refunds: number; fees: number; net: number };
-  products: Array<{ name: string; revenue: number; orders: number }>;
-  countries: Array<{ code: string; revenue: number; share: number }>;
-  categories: Array<{ category: string; revenue: number; orders: number }>;
+  waterfall: OverviewWaterfall & { previous: OverviewWaterfall };
+  /** previousRevenue and previousOrders are the same row in the comparison period (0 when it had none). */
+  products: Array<{ name: string; revenue: number; orders: number; previousRevenue: number; previousOrders: number }>;
+  countries: Array<{ code: string; revenue: number; share: number; previousRevenue: number }>;
+  categories: Array<{ category: string; revenue: number; orders: number; previousRevenue: number; previousOrders: number }>;
   abandoned: AbandonedFunnel | null;
   alerts: OverviewAlert[];
   missingCurrencies: string[];
@@ -360,16 +378,16 @@ export function buildSalesOverview(input: OverviewInput): SalesOverviewFigures {
   }));
 
   const keptGross = current.totals.gross - current.totals.refunds;
-  const waterfall = {
-    gross: current.totals.gross,
-    refunds: current.totals.refunds,
-    // Stripe fees plus any currency conversion, so the four lines always add up.
-    fees: round(Math.max(0, keptGross - current.totals.net)),
-    net: current.totals.net,
-  };
+  const waterfall = { ...waterfallOf(current.totals), previous: waterfallOf(before.totals) };
 
   const products = [...current.products.entries()]
-    .map(([name, row]) => ({ name, revenue: round(row.revenue), orders: row.orders }))
+    .map(([name, row]) => ({
+      name,
+      revenue: round(row.revenue),
+      orders: row.orders,
+      previousRevenue: round(before.products.get(name)?.revenue ?? 0),
+      previousOrders: before.products.get(name)?.orders ?? 0,
+    }))
     .sort((a, b) => b.revenue - a.revenue || a.name.localeCompare(b.name));
 
   const countryTotal = [...current.countries.values()].reduce((sum, value) => sum + value, 0);
@@ -378,11 +396,18 @@ export function buildSalesOverview(input: OverviewInput): SalesOverviewFigures {
       code,
       revenue: round(revenue),
       share: countryTotal > 0 ? Math.round((revenue / countryTotal) * 1000) / 10 : 0,
+      previousRevenue: round(before.countries.get(code) ?? 0),
     }))
     .sort((a, b) => b.revenue - a.revenue || a.code.localeCompare(b.code));
 
   const categories = [...current.categories.entries()]
-    .map(([category, row]) => ({ category, revenue: round(row.revenue), orders: row.orders }))
+    .map(([category, row]) => ({
+      category,
+      revenue: round(row.revenue),
+      orders: row.orders,
+      previousRevenue: round(before.categories.get(category)?.revenue ?? 0),
+      previousOrders: before.categories.get(category)?.orders ?? 0,
+    }))
     .sort((a, b) => b.revenue - a.revenue);
 
   const alerts: OverviewAlert[] = [];
