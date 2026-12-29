@@ -3,6 +3,9 @@ import {
   dayLabel,
   groupSalesForReport,
   monthLabel,
+  previousGroupKey,
+  reportBoundsLabel,
+  reportPreviousBounds,
   type GroupableSale,
 } from '../../shared/salesReportGroups';
 
@@ -88,3 +91,25 @@ assert.deepStrictEqual(picked.map(g => [g.label, g.count])[picked.length - 1], [
 
 // Without splitByCourse, months stay one row each
 assert.strictEqual(groupSalesForReport(rows, 'month', rates).length, 2);
+
+// Comparison period
+assert.deepStrictEqual(reportPreviousBounds('2026-12-01', '2026-12-29'), { start: '2026-11-01', end: '2026-11-29' });
+assert.deepStrictEqual(reportPreviousBounds('2026-12-01', '2026-12-31'), { start: '2026-11-01', end: '2026-11-30' });
+assert.deepStrictEqual(reportPreviousBounds('2026-12-29', '2026-12-29'), { start: '2026-12-28', end: '2026-12-28' });
+assert.deepStrictEqual(reportPreviousBounds('2026-12-28', '2026-12-29'), { start: '2026-12-21', end: '2026-12-22' });
+assert.deepStrictEqual(reportPreviousBounds('2026-01-01', '2026-12-29'), { start: '2025-01-01', end: '2025-12-29' });
+assert.deepStrictEqual(reportPreviousBounds('2026-10-01', '2026-12-29'), { start: '2026-07-03', end: '2026-09-30' });
+assert.strictEqual(reportPreviousBounds('', ''), null, 'All time has no comparison');
+assert.strictEqual(reportBoundsLabel({ start: '2026-11-01', end: '2026-11-29' }), '1 Nov 2026 – 29 Nov 2026');
+
+// Matching rows
+const dec = { start: '2026-12-01', end: '2026-12-31' };
+const nov = { start: '2026-11-01', end: '2026-11-30' };
+assert.strictEqual(previousGroupKey('30', 'course', dec, nov), '30');
+assert.strictEqual(previousGroupKey('2026-12-05', 'day', dec, nov), '2026-11-05');
+assert.strictEqual(previousGroupKey('2026-12-31', 'day', dec, nov), null, 'no 31 Nov');
+assert.strictEqual(previousGroupKey('2026-12-05|30', 'day', dec, nov), '2026-11-05|30');
+assert.strictEqual(previousGroupKey('2026-12', 'month', dec, nov), '2026-11');
+assert.strictEqual(previousGroupKey('2026-01|none', 'month', { start: '2026-01-01', end: '2026-03-31' }, { start: '2025-10-01', end: '2025-12-31' }), '2025-10|none');
+
+console.log('salesReportGroups comparison tests passed');

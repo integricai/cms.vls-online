@@ -1,4 +1,5 @@
-import { londonToday, sumAmountsInUsd } from './salesFormat';
+import { addIsoDays, londonToday, shiftMonth, sumAmountsInUsd } from './salesFormat';
+import { trackingPreviousBounds } from './siteTracking';
 
 export type ReportGroupBy = 'course' | 'day' | 'month';
 
@@ -163,4 +164,61 @@ export function groupSalesForReport<T extends GroupableSale>(
     groups.sort((a, b) => b.key.localeCompare(a.key));
   }
   return groups;
+}
+
+export type ReportBounds = { start: string; end: string };
+
+/**
+ * The period a report is compared with. Days of one year (from 1 Jan, longer than a month) → the same days
+ * the year before. Otherwise as on Tracking: a month or part of one from the 1st → the same days of the month
+ * before; one day → the day before; up to a week → a week earlier; longer → the same number of days just before.
+ * Null for All time, which has nothing before it.
+ */
+export function reportPreviousBounds(start: string, end: string): ReportBounds | null {
+  if (!start || !end || start > end) return null;
+  const year = start.slice(0, 4);
+  if (start === `${year}-01-01` && end.slice(0, 4) === year && end > `${year}-01-31`) {
+    return { start: shiftMonth(start, -12), end: shiftMonth(end, -12) };
+  }
+  return trackingPreviousBounds({ start, end });
+}
+
+/** "1 Nov 2026 – 29 Nov 2026", or one day on its own. */
+export function reportBoundsLabel(bounds: ReportBounds): string {
+  return bounds.start === bounds.end ? dayLabel(bounds.start) : `${dayLabel(bounds.start)} – ${dayLabel(bounds.end)}`;
+}
+
+function dayNumber(isoDay: string): number {
+  const [y, m, d] = isoDay.split('-').map(Number);
+  return Math.round(Date.UTC(y, m - 1, d) / 86400000);
+}
+
+function monthNumber(isoMonth: string): number {
+  const [y, m] = isoMonth.split('-').map(Number);
+  return y * 12 + (m - 1);
+}
+
+function monthFromNumber(value: number): string {
+  return `${Math.floor(value / 12)}-${String((value % 12) + 1).padStart(2, '0')}`;
+}
+
+/**
+ * The key of the matching row in the comparison period's groups. A course matches itself. A day matches the day
+ * the same distance from the start of the earlier period; a month matches the month the same distance back.
+ * Null when that day falls outside the earlier period (31 Dec against November).
+ */
+export function previousGroupKey(key: string, groupBy: ReportGroupBy, current: ReportBounds, previous: ReportBounds): string | null {
+  if (groupBy === 'course') return key;
+  const split = key.indexOf('|');
+  const period = split >= 0 ? key.slice(0, split) : key;
+  const course = split >= 0 ? key.slice(split) : '';
+  let mapped: string;
+  if (groupBy === 'day') {
+    mapped = addIsoDays(previous.start, dayNumber(period) - dayNumber(current.start));
+    if (mapped > previous.end) return null;
+  } else {
+    const back = monthNumber(current.start.slice(0, 7)) - monthNumber(previous.start.slice(0, 7));
+    mapped = monthFromNumber(monthNumber(period) - back);
+  }
+  return `${mapped}${course}`;
 }

@@ -6,6 +6,9 @@ import {
   REPORT_GROUP_OPTIONS,
   groupSalesForReport,
   isReportGroupBy,
+  previousGroupKey,
+  reportBoundsLabel,
+  reportPreviousBounds,
   saleCourseKey,
   saleCourseLabel,
   type ReportGroup,
@@ -88,6 +91,23 @@ function processorPaymentUrl(sale: SaleListItem): string | null {
   if (!paymentId) return null;
   if (sale.provider === 'paypal') return `https://www.paypal.com/activity/payment/${paymentId}`;
   return `https://dashboard.stripe.com/payments/${paymentId}`;
+}
+
+/** "▲ 12%" in green or "▼ 8%" in red against the comparison period, "New" when it had nothing. */
+function ReportChange({ now, before, title }: { now: number; before: number | null | undefined; title: string }) {
+  if (before == null) return <span className="text-slate-300">–</span>;
+  if (before === 0) {
+    return now === 0
+      ? <span className="text-slate-300" title={title}>–</span>
+      : <span className="font-semibold text-emerald-700" title={title}>New</span>;
+  }
+  const percent = Math.round(((now - before) / before) * 100);
+  if (percent === 0) return <span className="font-semibold text-slate-400" title={title}>0%</span>;
+  return (
+    <span className={`whitespace-nowrap font-semibold ${percent > 0 ? 'text-emerald-700' : 'text-red-700'}`} title={title}>
+      {percent > 0 ? '▲' : '▼'} {Math.abs(percent).toLocaleString('en-GB')}%
+    </span>
+  );
 }
 
 function csvCell(value: string): string {
@@ -236,6 +256,8 @@ export default function ReportsTab() {
   const detailsRef = useRef<HTMLDivElement>(null);
   const [usdRates, setUsdRates] = useState<Record<string, number> | null>(null);
   const [sales, setSales] = useState<SaleListItem[]>([]);
+  const [compare, setCompare] = useState(true);
+  const [previousSales, setPreviousSales] = useState<{ key: string; rows: SaleListItem[] } | null>(null);
   const [tutors, setTutors] = useState<Tutor[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncingFees, setSyncingFees] = useState(false);
@@ -289,6 +311,26 @@ export default function ReportsTab() {
   useEffect(() => {
     void loadData(appliedFrom, appliedTo);
   }, [appliedFrom, appliedTo]);
+
+  const previousBounds = compare ? reportPreviousBounds(appliedFrom, appliedTo) : null;
+  const previousKey = previousBounds ? `${previousBounds.start}|${previousBounds.end}` : '';
+
+  // The comparison period's sales, read once per period. Its fees are not refreshed from Stripe here.
+  useEffect(() => {
+    if (!previousKey) return undefined;
+    let cancelled = false;
+    const [from, to] = previousKey.split('|');
+    api.get<SaleListItem[]>(`/sales?${new URLSearchParams({ environment: 'production', from, to }).toString()}`)
+      .then(rows => {
+        if (!cancelled) setPreviousSales({ key: previousKey, rows: rows ?? [] });
+      })
+      .catch(() => {
+        if (!cancelled) setPreviousSales({ key: previousKey, rows: [] });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previousKey]);
 
   useEffect(() => {
     api.get<Course[]>('/courses')
@@ -375,6 +417,25 @@ export default function ReportsTab() {
   const drillGroup = drillKey == null ? null : groups.find(group => group.key === drillKey) ?? null;
   const detailSales = drillGroup ? drillGroup.sales : visibleSales;
   const groupMissing = [...new Set(groups.flatMap(group => group.missingCurrencies))].sort();
+
+  // Same course and search filters on the comparison period, grouped the same way.
+  const earlierRows = previousBounds && previousSales?.key === previousKey ? previousSales.rows : null;
+  const earlierVisible = earlierRows?.filter(sale =>
+    (courseFilter.size === 0 || courseFilter.has(saleCourseKey(sale)))
+    && matchesSaleReportQuery(appliedQuery, reportFields(sale))) ?? null;
+  const earlierTotals = earlierVisible ? dollarTotals(earlierVisible, usdRates) : null;
+  const earlierGroups = earlierVisible
+    ? new Map(groupSalesForReport(earlierVisible, appliedGroupBy, usdRates, { splitByCourse }).map(group => [group.key, group]))
+    : null;
+  const earlierLabel = previousBounds ? reportBoundsLabel(previousBounds) : '';
+  const appliedBounds = { start: appliedFrom, end: appliedTo };
+  function earlierGroup(key: string): ReportGroup<SaleListItem> | null | undefined {
+    if (!earlierGroups || !previousBounds) return undefined;
+    const match = previousGroupKey(key, appliedGroupBy, appliedBounds, previousBounds);
+    if (match == null) return undefined;
+    return earlierGroups.get(match) ?? null;
+  }
+  const showChange = Boolean(previousBounds);
   const columnCount = 14;
 
   return (
@@ -475,6 +536,10 @@ export default function ReportsTab() {
           <button type="submit" className="btn-primary">
             Run report
           </button>
+          <label className="flex cursor-pointer items-center gap-1.5 pb-2 text-xs font-semibold text-slate-600" title={appliedFrom ? undefined : 'All time has no earlier period'}>
+            <input type="checkbox" className="h-4 w-4" checked={compare} onChange={event => setCompare(event.target.checked)} />
+            Compare with the period before
+          </label>
           {syncingFees ? <span className="pb-2 text-xs text-slate-500">Updating Stripe fees…</span> : null}
           <div className="ml-auto flex flex-wrap justify-end gap-3">
             <div className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-right">
@@ -482,13 +547,36 @@ export default function ReportsTab() {
               <p className={`text-lg font-semibold ${loading ? 'text-slate-400' : 'text-slate-900'}`}>
                 {loading ? '…' : formatMoney(totals.gross, 'USD')}
               </p>
+              {!loading && showChange ? (
+                <p className="text-[11px] text-slate-500">
+                  {earlierTotals ? (
+                    <>
+                      <ReportChange now={totals.gross} before={earlierTotals.gross} title={`${earlierLabel}: ${formatMoney(earlierTotals.gross, 'USD')}`} />
+                      {' '}vs {formatMoney(earlierTotals.gross, 'USD')}
+                    </>
+                  ) : 'Loading comparison…'}
+                </p>
+              ) : null}
             </div>
             <div className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-right">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Net Payments $</p>
               <p className={`text-lg font-semibold ${loading ? 'text-slate-400' : 'text-slate-900'}`}>
                 {loading ? '…' : formatMoney(totals.net, 'USD')}
               </p>
+              {!loading && showChange ? (
+                <p className="text-[11px] text-slate-500">
+                  {earlierTotals ? (
+                    <>
+                      <ReportChange now={totals.net} before={earlierTotals.net} title={`${earlierLabel}: ${formatMoney(earlierTotals.net, 'USD')}`} />
+                      {' '}vs {formatMoney(earlierTotals.net, 'USD')}
+                    </>
+                  ) : 'Loading comparison…'}
+                </p>
+              ) : null}
             </div>
+            {!loading && earlierTotals ? (
+              <p className="basis-full text-right text-[11px] text-slate-500">Compared with {earlierLabel}.</p>
+            ) : null}
             {!loading && totals.missingCurrencies.length > 0 ? (
               <p className="basis-full text-right text-[11px] text-amber-700">
                 No dollar rate for {totals.missingCurrencies.join(', ')}, so those amounts are not in the totals yet.
@@ -556,14 +644,15 @@ export default function ReportsTab() {
                 <th className="px-3 py-2 text-right">Total sales $</th>
                 <th className="px-3 py-2 text-right">Stripe/PayPal fees $</th>
                 <th className="px-3 py-2 text-right">Net $</th>
+                {showChange ? <th className="px-3 py-2 text-right" title={`Total sales $ against ${earlierLabel}`}>Change</th> : null}
               </tr>
             </thead>
             <tbody>
               {loading && (
-                <tr><td colSpan={splitByCourse ? 6 : 5} className="px-3 py-6 text-center text-slate-500">Loading…</td></tr>
+                <tr><td colSpan={(splitByCourse ? 6 : 5) + (showChange ? 1 : 0)} className="px-3 py-6 text-center text-slate-500">Loading…</td></tr>
               )}
               {!loading && groups.length === 0 && (
-                <tr><td colSpan={splitByCourse ? 6 : 5} className="px-3 py-6 text-center text-slate-500">No paid sales match this report.</td></tr>
+                <tr><td colSpan={(splitByCourse ? 6 : 5) + (showChange ? 1 : 0)} className="px-3 py-6 text-center text-slate-500">No paid sales match this report.</td></tr>
               )}
               {!loading && groups.map(group => (
                 <tr key={group.key} className={`border-t border-slate-100 ${drillKey === group.key ? 'bg-blue-50' : ''}`}>
@@ -588,6 +677,9 @@ export default function ReportsTab() {
                   <td className="px-3 py-2 text-right whitespace-nowrap">{formatMoney(group.grossUsd, 'USD')}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">{formatMoney(group.feeUsd, 'USD')}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">{formatMoney(group.netUsd, 'USD')}</td>
+                  {showChange ? (
+                    <td className="px-3 py-2 text-right">{changeCell(group.grossUsd, earlierGroup(group.key))}</td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
@@ -599,6 +691,13 @@ export default function ReportsTab() {
                   <td className="px-3 py-2 text-right whitespace-nowrap">{formatMoney(total.gross, 'USD')}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">{formatMoney(total.fee, 'USD')}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">{formatMoney(total.net, 'USD')}</td>
+                  {showChange ? (
+                    <td className="px-3 py-2 text-right">
+                      {earlierTotals ? (
+                        <ReportChange now={total.gross} before={earlierTotals.gross} title={`${earlierLabel}: ${formatMoney(earlierTotals.gross, 'USD')}`} />
+                      ) : null}
+                    </td>
+                  ) : null}
                 </tr>
               </tfoot>
             ) : null}
@@ -614,6 +713,15 @@ export default function ReportsTab() {
         ) : null}
       </div>
     );
+  }
+
+  function changeCell(grossUsd: number, earlier: ReportGroup<SaleListItem> | null | undefined) {
+    if (!earlierGroups) return <span className="text-slate-300">…</span>;
+    if (earlier === undefined) return <span className="text-slate-300" title="No matching day in the earlier period">–</span>;
+    const before = earlier?.grossUsd ?? 0;
+    const count = earlier?.count ?? 0;
+    const title = `${earlier?.label ?? earlierLabel}: ${count} sale${count === 1 ? '' : 's'}, ${formatMoney(before, 'USD')}`;
+    return <ReportChange now={grossUsd} before={before} title={title} />;
   }
 
   function renderSalesTable(rows: SaleListItem[], emptyLabel: string) {
