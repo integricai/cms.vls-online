@@ -1,4 +1,4 @@
-import { eachIsoDay, isIsoDate, londonToday, salesPresetBounds } from './salesFormat';
+import { addIsoDays, eachIsoDay, isIsoDate, londonToday, monthStart, salesPresetBounds } from './salesFormat';
 
 export const TRACKING_PRESETS = ['today', 'yesterday', 'this_week', 'last_week', 'this_month', 'last_month'] as const;
 export type TrackingPreset = (typeof TRACKING_PRESETS)[number];
@@ -31,10 +31,49 @@ export function trackingCustomBounds(start: string, end: string): { start: strin
 export type TrackingCount = {
   label: string;
   visitors: number;
+  /** Visitors in the comparison period. */
+  previous?: number;
   meta?: boolean;
   google?: boolean;
 };
-export type TrackingSourceRow = { source: string; medium: string; visitors: number };
+export type TrackingSourceRow = { source: string; medium: string; visitors: number; previous?: number };
+
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/** The same day numbers one month earlier, held to that month's last day. */
+function monthEarlier(isoDate: string, keepMonthEnd: boolean): string {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  const prevYear = month === 1 ? year - 1 : year;
+  const prevMonth = month === 1 ? 12 : month - 1;
+  const last = daysInMonth(prevYear, prevMonth);
+  const prevDay = keepMonthEnd && day === daysInMonth(year, month) ? last : Math.min(day, last);
+  return `${prevYear}-${String(prevMonth).padStart(2, '0')}-${String(prevDay).padStart(2, '0')}`;
+}
+
+/**
+ * The period the Visits figures are compared with:
+ * This month / last month, or a custom range of more than a week that starts on the 1st and stays in that month →
+ * the same days of the month before (a whole month → the whole month before);
+ * one day → the day before; up to a week → the same days a week earlier;
+ * anything else → the same number of days just before it.
+ */
+export function trackingPreviousBounds(
+  bounds: { start: string; end: string },
+  range: TrackingRange = 'custom',
+): { start: string; end: string } {
+  const { start, end } = bounds;
+  const days = inclusiveDayCount(start, end);
+  const monthly = range === 'this_month' || range === 'last_month'
+    || (range === 'custom' && days > 7 && start === monthStart(start) && monthStart(end) === start);
+  if (monthly) {
+    return { start: monthEarlier(start, false), end: monthEarlier(end, true) };
+  }
+  if (days === 1) return { start: addIsoDays(start, -1), end: addIsoDays(end, -1) };
+  if (days <= 7) return { start: addIsoDays(start, -7), end: addIsoDays(end, -7) };
+  return { start: addIsoDays(start, -days), end: addIsoDays(start, -1) };
+}
 export type TrackingDay = {
   date: string;
   visitors: number;
@@ -261,14 +300,19 @@ export function campaignLabel(value: string, network: CampaignNetwork = {}): str
   return text;
 }
 
-export type TrackingReport = {
-  range: TrackingRange;
+export type TrackingPrevious = {
   start: string;
   end: string;
   visitors: number;
   uniqueVisits: number;
   returningVisits: number;
-  days: TrackingDay[];
+};
+
+/** The headline figures and the tables under the Visits chart: the part the channel ticks filter. */
+export type TrackingTables = {
+  visitors: number;
+  uniqueVisits: number;
+  returningVisits: number;
   channels: TrackingCount[];
   campaigns: TrackingCount[];
   landingPages: TrackingCount[];
@@ -276,6 +320,50 @@ export type TrackingReport = {
   devices: TrackingCount[];
   locales: TrackingCount[];
   sources: TrackingSourceRow[];
+  /** Missing until the comparison period has been counted. */
+  previous?: TrackingPrevious;
+};
+
+export type TrackingReport = TrackingTables & {
+  range: TrackingRange;
+  start: string;
+  end: string;
+  days: TrackingDay[];
   enrolments: TrackingEnrolment[];
   enrolmentChannels: TrackingEnrolmentChannel[];
 };
+
+/** Campaign and source tables keep their top rows; landing pages and countries are paged on screen, so they keep every row. */
+export const TRACKING_TOP_ROWS = 12;
+
+function withPreviousCounts(rows: TrackingCount[], earlier: TrackingCount[]): TrackingCount[] {
+  const before = new Map(earlier.map(row => [row.label, row.visitors]));
+  return rows.map(row => ({ ...row, previous: before.get(row.label) ?? 0 }));
+}
+
+/** Adds the comparison period's figure to every row, matched by label. */
+export function compareTrackingTables<T extends TrackingTables>(
+  current: T,
+  earlier: TrackingTables,
+  bounds: { start: string; end: string },
+): T {
+  const sourceKey = (row: TrackingSourceRow) => `${row.source}\u0000${row.medium}`;
+  const sourcesBefore = new Map(earlier.sources.map(row => [sourceKey(row), row.visitors]));
+  return {
+    ...current,
+    channels: withPreviousCounts(current.channels, earlier.channels),
+    campaigns: withPreviousCounts(current.campaigns.slice(0, TRACKING_TOP_ROWS), earlier.campaigns),
+    landingPages: withPreviousCounts(current.landingPages, earlier.landingPages),
+    countries: withPreviousCounts(current.countries, earlier.countries),
+    devices: withPreviousCounts(current.devices, earlier.devices),
+    locales: withPreviousCounts(current.locales, earlier.locales),
+    sources: current.sources.slice(0, TRACKING_TOP_ROWS).map(row => ({ ...row, previous: sourcesBefore.get(sourceKey(row)) ?? 0 })),
+    previous: {
+      start: bounds.start,
+      end: bounds.end,
+      visitors: earlier.visitors,
+      uniqueVisits: earlier.uniqueVisits,
+      returningVisits: earlier.returningVisits,
+    },
+  };
+}

@@ -19,6 +19,7 @@ import {
   type TrackingRange,
   type TrackingReport,
   type TrackingSourceRow,
+  type TrackingTables,
 } from '../../../../shared/siteTracking';
 
 const RANGES: Array<{ id: TrackingRange; label: string }> = [
@@ -38,6 +39,19 @@ const countryNames = typeof Intl.DisplayNames === 'function'
 function formatDay(isoDate: string): string {
   const [year, month, day] = isoDate.split('-').map(Number);
   return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(new Date(Date.UTC(year, month - 1, day)));
+}
+
+/** "1–29 Nov", "28 Nov – 4 Dec", "1 Dec 2025 – 3 Jan 2026". */
+function formatShortRange(start: string, end: string): string {
+  const day = (iso: string, withYear: boolean) => {
+    const [year, month, date] = iso.split('-').map(Number);
+    return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}) })
+      .format(new Date(Date.UTC(year, month - 1, date)));
+  };
+  const sameYear = start.slice(0, 4) === end.slice(0, 4);
+  if (start === end) return day(start, false);
+  if (start.slice(0, 7) === end.slice(0, 7)) return `${Number(start.slice(8))}–${day(end, false)}`;
+  return `${day(start, !sameYear)} – ${day(end, !sameYear)}`;
 }
 
 function formatFullDay(isoDate: string): string {
@@ -392,7 +406,35 @@ function VisitorsChart({ days, series, hidden, onToggle }: {
   );
 }
 
-function VisitStat({ icon, tint, value, label, hint }: { icon: string; tint: string; value: number; label: string; hint?: string }) {
+/** "+12%" in green, "−8%" in red, "New" when the comparison period had none. */
+function Change({ now, before, className = '' }: { now: number; before: number | undefined; className?: string }) {
+  if (before === undefined) return null;
+  const title = `${before.toLocaleString('en-GB')} in the comparison period`;
+  if (before === 0) {
+    return now === 0
+      ? <span className={`text-slate-300 ${className}`} title={title}>–</span>
+      : <span className={`text-emerald-600 ${className}`} title={title}>New</span>;
+  }
+  const percent = ((now - before) / before) * 100;
+  const rounded = Math.abs(percent) < 10 ? Math.round(percent * 10) / 10 : Math.round(percent);
+  if (rounded === 0) return <span className={`text-slate-400 ${className}`} title={title}>0%</span>;
+  const up = rounded > 0;
+  return (
+    <span className={`${up ? 'text-emerald-600' : 'text-red-600'} ${className}`} title={title}>
+      {up ? '▲' : '▼'} {Math.abs(rounded).toLocaleString('en-GB')}%
+    </span>
+  );
+}
+
+function VisitStat({ icon, tint, value, label, hint, previous, compareLabel }: {
+  icon: string;
+  tint: string;
+  value: number;
+  label: string;
+  hint?: string;
+  previous?: number;
+  compareLabel?: string;
+}) {
   return (
     <div className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-3">
       <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tint}`}>
@@ -401,33 +443,88 @@ function VisitStat({ icon, tint, value, label, hint }: { icon: string; tint: str
       <div className="min-w-0">
         <p className="text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{value.toLocaleString('en-GB')}</p>
         <p className="text-sm text-slate-600">{label}</p>
+        {previous !== undefined ? (
+          <p className="text-xs text-slate-400">
+            <Change now={value} before={previous} className="font-medium" /> vs {previous.toLocaleString('en-GB')}{compareLabel ? ` (${compareLabel})` : ''}
+          </p>
+        ) : null}
         {hint ? <p className="text-xs text-slate-400">{hint}</p> : null}
       </div>
     </div>
   );
 }
 
-function CountTable({ title, rows, label }: { title: string; rows: TrackingCount[]; label: (value: string, row: TrackingCount) => ReactNode }) {
+function CountTable({ title, rows, label, pageSize }: {
+  title: string;
+  rows: TrackingCount[];
+  label: (value: string, row: TrackingCount) => ReactNode;
+  /** Shows this many rows at a time with Previous / Next; without it every row shows. */
+  pageSize?: number;
+}) {
+  const [page, setPage] = useState(0);
+  const pages = pageSize ? Math.max(1, Math.ceil(rows.length / pageSize)) : 1;
+  useEffect(() => setPage(0), [rows]);
+  const current = Math.min(page, pages - 1);
+  const shown = pageSize ? rows.slice(current * pageSize, (current + 1) * pageSize) : rows;
+  const compared = rows.some(row => row.previous !== undefined);
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4">
+    <section className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4">
       <h2 className="text-sm font-semibold text-slate-800">{title}</h2>
       {rows.length === 0 ? <p className="mt-3 text-sm text-slate-400">No visits yet.</p> : (
         <table className="mt-3 w-full text-sm">
+          {compared ? (
+            <thead>
+              <tr className="text-left text-xs text-slate-400">
+                <th className="pb-2 font-medium" />
+                <th className="pb-2 text-right font-medium">Visitors</th>
+                <th className="w-20 pb-2 text-right font-medium">Change</th>
+              </tr>
+            </thead>
+          ) : null}
           <tbody>
-            {rows.map(row => (
+            {shown.map(row => (
               <tr key={row.label} className="border-t border-slate-100">
                 <td className="py-2 pr-3 text-slate-700">{label(row.label, row)}</td>
                 <td className="py-2 text-right font-medium text-slate-900">{row.visitors.toLocaleString('en-GB')}</td>
+                {compared ? (
+                  <td className="py-2 text-right text-xs tabular-nums"><Change now={row.visitors} before={row.previous} /></td>
+                ) : null}
               </tr>
             ))}
           </tbody>
         </table>
       )}
+      {pageSize && rows.length > pageSize ? (
+        <div className="mt-auto flex items-center justify-between gap-2 pt-3 text-xs text-slate-500">
+          <span>
+            {(current * pageSize + 1).toLocaleString('en-GB')}–{Math.min(rows.length, (current + 1) * pageSize).toLocaleString('en-GB')} of {rows.length.toLocaleString('en-GB')}
+          </span>
+          <span className="flex gap-1">
+            <button
+              type="button"
+              className="rounded border border-slate-200 px-2 py-1 hover:bg-slate-50 disabled:cursor-default disabled:opacity-40"
+              disabled={current === 0}
+              onClick={() => setPage(current - 1)}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              className="rounded border border-slate-200 px-2 py-1 hover:bg-slate-50 disabled:cursor-default disabled:opacity-40"
+              disabled={current >= pages - 1}
+              onClick={() => setPage(current + 1)}
+            >
+              Next
+            </button>
+          </span>
+        </div>
+      ) : null}
     </section>
   );
 }
 
 function SourceTable({ rows }: { rows: TrackingSourceRow[] }) {
+  const compared = rows.some(row => row.previous !== undefined);
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-4">
       <h2 className="text-sm font-semibold text-slate-800">Source</h2>
@@ -438,6 +535,7 @@ function SourceTable({ rows }: { rows: TrackingSourceRow[] }) {
               <th className="pb-2 font-medium">Source</th>
               <th className="pb-2 font-medium">Medium</th>
               <th className="pb-2 text-right font-medium">Visitors</th>
+              {compared ? <th className="w-20 pb-2 text-right font-medium">Change</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -451,6 +549,9 @@ function SourceTable({ rows }: { rows: TrackingSourceRow[] }) {
                 </td>
                 <td className="py-2 pr-3 text-slate-500">{row.medium}</td>
                 <td className="py-2 text-right font-medium text-slate-900">{row.visitors.toLocaleString('en-GB')}</td>
+                {compared ? (
+                  <td className="py-2 text-right text-xs tabular-nums"><Change now={row.visitors} before={row.previous} /></td>
+                ) : null}
               </tr>
             ))}
           </tbody>
@@ -603,12 +704,12 @@ function ChannelGroup({ label, help, totals, campaigns }: {
   );
 }
 
-type TrackingBreakdown = Pick<
-  TrackingReport,
-  'channels' | 'campaigns' | 'landingPages' | 'countries' | 'devices' | 'locales' | 'sources'
->;
+type TrackingBreakdown = TrackingTables;
 
 const EMPTY_BREAKDOWN: TrackingBreakdown = {
+  visitors: 0,
+  uniqueVisits: 0,
+  returningVisits: 0,
   channels: [],
   campaigns: [],
   landingPages: [],
@@ -688,6 +789,9 @@ function VisitsTab({ query, showSales }: { query: string | null; showSales: bool
     : tickedChannels.length === 0 ? EMPTY_BREAKDOWN
     : breakdown?.data ?? null;
   const tablesStale = filtering && tickedChannels.length > 0 && breakdown?.key !== breakdownQuery;
+  const stats: TrackingTables | null = tables ?? report;
+  const comparedWith = report?.previous;
+  const compareLabel = comparedWith ? formatShortRange(comparedWith.start, comparedWith.end) : undefined;
 
   return (
     <>
@@ -696,25 +800,31 @@ function VisitsTab({ query, showSales }: { query: string | null; showSales: bool
         {report ? (
           <>
             <section className="rounded-2xl border border-slate-200 bg-white p-4">
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className={`grid gap-3 transition-opacity sm:grid-cols-3 ${tablesStale ? 'opacity-50' : ''}`}>
                 <VisitStat
                   icon={TOTAL_SERIES_ID}
                   tint="bg-indigo-50 text-indigo-600"
-                  value={report.visitors}
-                  label="Total visits"
+                  value={(stats ?? report).visitors}
+                  label={filtering ? 'Visits from ticked channels' : 'Total visits'}
                   hint={`${formatFullDay(report.start)} – ${formatFullDay(report.end)}`}
+                  previous={(stats ?? report).previous?.visitors}
+                  compareLabel={compareLabel}
                 />
                 <VisitStat
                   icon="unique"
                   tint="bg-sky-50 text-sky-600"
-                  value={report.uniqueVisits}
+                  value={(stats ?? report).uniqueVisits}
                   label="Unique visits"
+                  previous={(stats ?? report).previous?.uniqueVisits}
+                  compareLabel={compareLabel}
                 />
                 <VisitStat
                   icon="returning"
                   tint="bg-emerald-50 text-emerald-600"
-                  value={report.returningVisits}
+                  value={(stats ?? report).returningVisits}
                   label="Returning visits"
+                  previous={(stats ?? report).previous?.returningVisits}
+                  compareLabel={compareLabel}
                 />
               </div>
               <div className="mt-4">
@@ -741,7 +851,7 @@ function VisitsTab({ query, showSales }: { query: string | null; showSales: bool
             </section>
             {filtering ? (
               <p className="text-xs text-slate-500">
-                The tables below count only visits from: {tickedChannels.length === 0 ? 'no channel ticked' : tickedChannels.join(', ')}.
+                The figures above and the tables below count only visits from: {tickedChannels.length === 0 ? 'no channel ticked' : tickedChannels.join(', ')}.
                 {tablesStale && !breakdownError ? ' Updating…' : ''}
                 {showSales ? ' Paid enrolments are not filtered.' : ''}
               </p>
@@ -756,8 +866,8 @@ function VisitsTab({ query, showSales }: { query: string | null; showSales: bool
                     rows={tables.campaigns}
                     label={(value, row) => campaignLabel(value, { meta: row.meta, google: row.google })}
                   />
-                  <CountTable title="Landing page" rows={tables.landingPages} label={value => value} />
-                  <CountTable title="Country" rows={tables.countries} label={code => <CountryName code={code} />} />
+                  <CountTable title="Landing page" rows={tables.landingPages} label={value => value} pageSize={10} />
+                  <CountTable title="Country" rows={tables.countries} label={code => <CountryName code={code} />} pageSize={10} />
                   <CountTable title="Device" rows={tables.devices} label={value => value} />
                   <CountTable title="Language" rows={tables.locales} label={value => value === 'ar' ? 'Arabic' : 'English'} />
                 </div>
