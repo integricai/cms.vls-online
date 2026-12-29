@@ -3,7 +3,8 @@ import { sql } from '../db/client';
 import { ensurePaymentPresentmentColumns, markSettlementChecked, savePaymentOrderSettlement } from '../models/paymentOrder';
 import { fetchWithTimeout } from '../utils/fetchWithTimeout';
 import { stripeSecretKeyForEnvironment } from './stripeCheckout';
-import { parseStripeSettlement, type StoredCharge } from './stripeSettlementParse';
+import { isValidIsoCountryCode } from '../utils/isoCountryCodes';
+import { parseStripeCountry, parseStripeSettlement, type StoredCharge } from './stripeSettlementParse';
 
 const FEE_BATCH = 40;
 
@@ -166,6 +167,60 @@ export async function syncStripeFees(fromDate: string, toDate: string): Promise<
         updated += 1;
       } catch (err) {
         console.error('[sales] stripe fee lookup failed', row.payment_order_id, err instanceof Error ? err.message : err);
+      }
+    }
+  });
+  await Promise.all(workers);
+  return updated;
+}
+
+async function lookupStripeCountry(paymentIntentId: string, environment: CheckoutEnvironment): Promise<string | null> {
+  const path = `/payment_intents/${encodeURIComponent(paymentIntentId)}?expand[]=latest_charge`;
+  try {
+    return parseStripeCountry(await stripeGet(stripeSecretKeyForEnvironment(environment), path));
+  } catch (err) {
+    if (!(err as { missing?: boolean }).missing) throw err;
+    return parseStripeCountry(await stripeGet(stripeSecretKeyForEnvironment(otherEnvironment(environment)), path));
+  }
+}
+
+/**
+ * Book and payment-order checkouts before 13 Dec 2026 saved no country, so those sales
+ * showed as "Unknown". Fill the sale's country from its Stripe payment. Returns how many changed.
+ */
+export async function syncStripeCountries(fromDate: string, toDate: string): Promise<number> {
+  const rows = await sql`
+    SELECT
+      s.id,
+      COALESCE(po.stripe_payment_intent_id, po.provider_payment_id) AS payment_id,
+      po.checkout_environment
+    FROM sales s
+    JOIN payment_orders po ON po.id = s.payment_order_id
+    WHERE (s.country_code IS NULL OR TRIM(s.country_code) = '')
+      AND COALESCE(po.provider, 'stripe') <> 'paypal'
+      AND COALESCE(po.stripe_payment_intent_id, po.provider_payment_id) IS NOT NULL
+      AND (s.sold_at AT TIME ZONE 'Europe/London')::date >= CAST(${fromDate} AS date)
+      AND (s.sold_at AT TIME ZONE 'Europe/London')::date <= CAST(${toDate} AS date)
+    ORDER BY s.sold_at DESC, s.id DESC
+    LIMIT ${FEE_BATCH}
+  ` as Array<{ id: number; payment_id: string; checkout_environment: string | null }>;
+  let updated = 0;
+  const queue = [...rows];
+  const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
+    while (queue.length > 0) {
+      const row = queue.shift();
+      if (!row) continue;
+      const environment: CheckoutEnvironment = row.checkout_environment === 'production' ? 'production' : 'staging';
+      try {
+        const country = await lookupStripeCountry(row.payment_id, environment);
+        if (!country || !isValidIsoCountryCode(country)) continue;
+        await sql`
+          UPDATE sales SET country_code = ${country}
+          WHERE id = ${row.id} AND (country_code IS NULL OR TRIM(country_code) = '')
+        `;
+        updated += 1;
+      } catch (err) {
+        console.error('[sales] stripe country lookup failed', row.id, err instanceof Error ? err.message : err);
       }
     }
   });

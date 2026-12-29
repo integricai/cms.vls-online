@@ -142,3 +142,17 @@ export function parseStripeSettlement(
 
   return { fee, net: reportedNet, currency, paymentMethod };
 }
+
+/**
+ * The buyer's country on an expanded Stripe PaymentIntent: the billing address first,
+ * then the country the card was issued in. Null when Stripe has neither.
+ */
+export function parseStripeCountry(paymentIntent: unknown): string | null {
+  const charge = asRecord(asRecord(paymentIntent)?.latest_charge);
+  const billing = asRecord(asRecord(charge?.billing_details)?.address)?.country;
+  const card = asRecord(asRecord(charge?.payment_method_details)?.card)?.country;
+  for (const value of [billing, card]) {
+    if (typeof value === 'string' && /^[A-Za-z]{2}$/.test(value.trim())) return value.trim().toUpperCase();
+  }
+  return null;
+}

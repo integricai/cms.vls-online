@@ -1,5 +1,5 @@
 import assert from 'assert';
-import { parseStripeSettlement } from './stripeSettlementParse';
+import { parseStripeCountry, parseStripeSettlement } from './stripeSettlementParse';
 
 function run(name: string, fn: () => void): void {
   try {
@@ -167,4 +167,11 @@ run('converts a PayPal fee in pounds off the dollar charge', () => {
 run('waits when Stripe has not attached a balance transaction yet', () => {
   assert.strictEqual(parseStripeSettlement({ latest_charge: { id: 'ch_1' } }), null);
   assert.strictEqual(parseStripeSettlement({}), null);
+});
+
+run('reads the country from the billing address, then the card', () => {
+  assert.strictEqual(parseStripeCountry({ latest_charge: { billing_details: { address: { country: 'tt' } }, payment_method_details: { card: { country: 'US' } } } }), 'TT');
+  assert.strictEqual(parseStripeCountry({ latest_charge: { billing_details: { address: { country: null } }, payment_method_details: { card: { country: 'MY' } } } }), 'MY');
+  assert.strictEqual(parseStripeCountry({ latest_charge: 'ch_1' }), null);
+  assert.strictEqual(parseStripeCountry({}), null);
 });

@@ -25,7 +25,7 @@ import { revokeZenlerAccessForRefundedOrder } from '../services/zenlerEnrollment
 import { buildSalesDashboard, buildSalesOverviewReport } from '../services/salesDashboard';
 import { isOverviewRange } from '../../shared/salesOverview';
 import { getUsdRates } from '../services/fxRates';
-import { countMissingStripeFees, syncStripeFees } from '../services/stripeSettlement';
+import { countMissingStripeFees, syncStripeCountries, syncStripeFees } from '../services/stripeSettlement';
 import { isDashboardRange, isIsoDate } from '../../shared/salesFormat';
 
 const router = Router();
@@ -163,7 +163,11 @@ router.post('/sync-fees', requireRole('admin'), async (req, res, next) => {
   try {
     const range = readDateRange(req.body);
     if (!range) return res.status(400).json({ ok: false, error: 'from and to must be YYYY-MM-DD' });
-    const updated = await syncStripeFees(range.from, range.to);
+    const [feesUpdated, countriesUpdated] = await Promise.all([
+      syncStripeFees(range.from, range.to),
+      syncStripeCountries(range.from, range.to),
+    ]);
+    const updated = feesUpdated + countriesUpdated;
     const [sales, sandboxSales, remaining] = await Promise.all([
       listSales({ fromDate: range.from, toDate: range.to, environment: 'production' }),
       listSales({ fromDate: range.from, toDate: range.to, environment: 'staging' }),
